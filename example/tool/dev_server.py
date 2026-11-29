@@ -41,6 +41,11 @@ from pathlib import Path
 
 CONFIG = Path.home() / ".config" / "getpayin" / "dev.env"
 
+# The one file served out of the config directory, by exact name. Everything else in there
+# is a credential -- `dev.env` holds the hash token -- so the name is matched rather than
+# taken from the path, and a request for anything else is a 404.
+APPLE_PAY_ASSOCIATION = "apple-developer-merchantid-domain-association"
+
 # The API sits behind an edge that answers 1010 to a default urllib signature, so the
 # harness names itself like anything else that speaks HTTP.
 USER_AGENT = (
@@ -747,6 +752,11 @@ class Handler(BaseHTTPRequestHandler):
 
             return
 
+        if self.path.startswith("/.well-known/"):
+            self._well_known()
+
+            return
+
         if not self._from_the_app():
             return
 
@@ -829,6 +839,50 @@ class Handler(BaseHTTPRequestHandler):
 
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(encoded)))
+        self.end_headers()
+        self.wfile.write(encoded)
+
+    def _well_known(self) -> None:
+        """Serves the file a wallet's own servers come for, without asking for the key.
+
+        Apple Pay does not run on a domain until Apple has fetched
+        `/.well-known/apple-developer-merchantid-domain-association` from it. That fetch
+        comes from Apple rather than from the app, so it carries no `X-Dev-Server-Key` and
+        is answered before the key is asked for -- the same reason the fields page and the
+        bank's challenge are answered before it.
+
+        The file is issued per domain by your Apple Developer account, so it is not in this
+        repository. Put it next to `dev.env` and it is served from there; until then this
+        answers 404, which is the honest answer and the one Apple reports usefully.
+
+        Only that one name is served. Everything else in the config directory is a
+        credential, so the name is compared rather than taken from the path.
+        """
+        asked = Path(self.path.split("?", 1)[0]).name
+
+        if asked != APPLE_PAY_ASSOCIATION:
+            self._send(404, {"error": f"Nothing served at {self.path}."})
+
+            return
+
+        association = CONFIG.parent / APPLE_PAY_ASSOCIATION
+
+        if not association.is_file():
+            self._send(
+                404,
+                {
+                    "error": f"No {APPLE_PAY_ASSOCIATION} here.",
+                    "put_it_in": str(CONFIG.parent),
+                },
+            )
+
+            return
+
+        encoded = association.read_bytes()
+
+        self.send_response(200)
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
         self.send_header("Content-Length", str(len(encoded)))
         self.end_headers()
         self.wfile.write(encoded)
