@@ -48,6 +48,13 @@ Check the two in order: the company's subscription to that wallet, then everythi
    is.
 2. **The device has no card in Wallet**, or you are on a simulator without one.
 3. **Apple Pay is not enabled on the GetPayIn company.** Ask support.
+4. **Your origin never answered Apple's domain check.** Apple fetches
+   `/.well-known/apple-developer-merchantid-domain-association` from the host serving the
+   fields page, from its own servers, carrying none of your headers. A host that answers
+   that with a 401, a redirect or a 404 is never verified, and the button is absent with
+   nothing logged on the device. Fetch the path yourself from off your network and check
+   you get the file back. The example's dev server answers it from `~/.config/getpayin`
+   -- see [the example's README](../example/README.md).
 
 ## No Google Pay button on Android
 

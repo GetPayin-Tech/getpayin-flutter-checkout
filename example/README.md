@@ -70,6 +70,15 @@ starts: type it under the gear, or build it in with `--dart-define=DEV_SERVER_KE
 It listens on this computer only, which is all a tunnel on the same machine needs. For a
 phone on the same network, start it with `HOST=0.0.0.0`, and only on a network you trust.
 
+For Apple Pay, put the domain association file your Apple Developer account issues for the
+tunnel's domain next to `dev.env`, as
+`~/.config/getpayin/apple-developer-merchantid-domain-association`. The server answers
+`/.well-known/apple-developer-merchantid-domain-association` with it, without the key,
+because Apple fetches it from its own servers. Until the file is there the path answers
+404, and Apple Pay will not appear on the fields page. The file is issued per domain, so a
+tunnel hostname that changes needs a new one -- which is the argument for a reserved
+domain.
+
 ## Putting it on a phone
 
 The `apk` workflow builds the debug APK. Both addresses the harness needs are built in

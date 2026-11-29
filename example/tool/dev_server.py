@@ -857,12 +857,15 @@ class Handler(BaseHTTPRequestHandler):
         answers 404, which is the honest answer and the one Apple reports usefully.
 
         Only that one name is served. Everything else in the config directory is a
-        credential, so the name is compared rather than taken from the path.
+        credential, so the name is compared rather than taken from the path: no request
+        can choose which file is opened. The file itself is read as it is found, symlink
+        and all, so that it can live wherever you keep it -- the name is the only check,
+        which is worth knowing if you carry this routing into a backend of your own.
         """
-        asked = Path(self.path.split("?", 1)[0]).name
+        wanted = Path(self.path.split("?", 1)[0]).name
 
-        if asked != APPLE_PAY_ASSOCIATION:
-            self._send(404, {"error": f"Nothing served at {self.path}."})
+        if wanted != APPLE_PAY_ASSOCIATION:
+            self._send(404, {"error": "Nothing served here."})
 
             return
 
@@ -873,13 +876,24 @@ class Handler(BaseHTTPRequestHandler):
                 404,
                 {
                     "error": f"No {APPLE_PAY_ASSOCIATION} here.",
-                    "put_it_in": str(CONFIG.parent),
+                    "put_it_in": "~/.config/getpayin",
                 },
             )
 
             return
 
-        encoded = association.read_bytes()
+        try:
+            encoded = association.read_bytes()
+        except OSError as failure:
+            # A file that is there but unreadable -- the wrong owner is the usual reason.
+            # Without this the handler raises, the connection drops with no status at all,
+            # and Apple Pay goes missing with nothing to say why, which is the whole thing
+            # this route exists to stop. The reason goes to the log because it carries the
+            # path, and this route answers before the key is asked for.
+            self.log_error("Could not read %s: %s", APPLE_PAY_ASSOCIATION, failure)
+            self._send(500, {"error": f"{APPLE_PAY_ASSOCIATION} could not be read."})
+
+            return
 
         self.send_response(200)
         self.send_header("Content-Type", "text/plain; charset=utf-8")
