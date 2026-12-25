@@ -61,7 +61,10 @@ export 'src/core/return_url.dart'
         matchesReturnUrl,
         readCheckoutResult,
         readReturnClaim,
-        resolveReturn;
+        readReturnState,
+        resolveReturn,
+        returnStateMatches,
+        returnStatePattern;
 export 'src/errors.dart';
 export 'src/payment_return_redirect.dart' show PaymentReturnRedirect;
 export 'src/types.dart';

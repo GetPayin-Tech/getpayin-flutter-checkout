@@ -105,16 +105,18 @@ Future<CheckoutResult> runBrowserCheckout(
   final options = request.options;
   final boundInvoiceId =
       invoiceBoundTo(options.expectedInvoiceId, request.checkoutUrl);
+  final state = options.expectedReturnState;
   final result = Deferred<CheckoutResult>();
   final dismissed = Deferred<void>();
   var passedOver = false;
   late CheckoutWatcher linkWatcher;
 
   void onLink(String url) {
-    if (!returnLinkAnswers(url, expectedInvoiceId: boundInvoiceId)) {
+    if (!returnLinkAnswers(url,
+        expectedInvoiceId: boundInvoiceId, expectedReturnState: state)) {
       if (kDebugMode) {
         debugPrint(
-          'GetPayIn: passed over a return link that names another invoice, or none',
+          'GetPayIn: passed over a return link that names another invoice, or none, or lacks the return state',
         );
       }
 
@@ -126,7 +128,8 @@ Future<CheckoutResult> runBrowserCheckout(
     }
 
     result.resolve(
-      resolveReturn(url, expectedInvoiceId: boundInvoiceId),
+      resolveReturn(url,
+          expectedInvoiceId: boundInvoiceId, expectedReturnState: state),
     );
   }
 

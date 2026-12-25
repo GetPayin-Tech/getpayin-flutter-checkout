@@ -47,6 +47,7 @@ class CheckoutNavigationHandler {
     required this.onComplete,
     required this.onExternal,
     this.expectedInvoiceId,
+    this.expectedReturnState,
     this.ownSchemes = const <String>[],
     this.onPassedOver,
   });
@@ -57,7 +58,11 @@ class CheckoutNavigationHandler {
   /// The invoice this checkout is bound to, if any.
   final Object? expectedInvoiceId;
 
-  /// Called each time a return link that names another invoice, or none, is passed over.
+  /// The `return_state` a return link has to carry to be this checkout's answer.
+  final String? expectedReturnState;
+
+  /// Called each time a return link that names another invoice, or none, or does not carry
+  /// the expected `return_state`, is passed over.
   ///
   /// The real payment may still be running when it is, so a checkout that then ends with no
   /// answer of its own is one nobody can confirm: report it as
@@ -92,7 +97,8 @@ class CheckoutNavigationHandler {
     if (verdict == NavigationVerdict.endCheckout) {
       if (!_completed &&
           !returnLinkAnswers(request.url,
-              expectedInvoiceId: expectedInvoiceId)) {
+              expectedInvoiceId: expectedInvoiceId,
+              expectedReturnState: expectedReturnState)) {
         if (kDebugMode) {
           debugPrint(
             'GetPayIn: passed over a return link that names another invoice, or none',
@@ -103,7 +109,12 @@ class CheckoutNavigationHandler {
       } else if (!_completed) {
         _completed = true;
         onComplete(
-            resolveReturn(request.url, expectedInvoiceId: expectedInvoiceId));
+          resolveReturn(
+            request.url,
+            expectedInvoiceId: expectedInvoiceId,
+            expectedReturnState: expectedReturnState,
+          ),
+        );
       } else if (kDebugMode) {
         debugPrint(
           'GetPayIn: dropped a second return link; the checkout had already ended',

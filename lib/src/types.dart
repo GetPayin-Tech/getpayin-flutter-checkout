@@ -49,7 +49,7 @@ enum CheckoutResultCode {
   /// The one result that is neither a payment nor a refusal. The gateway had the charge
   /// before the answer was lost — the network went, the page died, the payer closed the
   /// sheet mid-charge — so the card may well have been charged. The payment sheet also
-  /// reports it when PayLink says the invoice is already paid: that may be this payer's own
+  /// reports it when GetPayIn says the invoice is already paid: that may be this payer's own
   /// payment, and it is the same answer to act on.
   ///
   /// Do not take payment again on this code. Read the invoice on your server, and wait for
@@ -62,7 +62,25 @@ enum CheckoutResultCode {
   /// checkout turned off: nothing was charged and nothing was declined. With the fallback
   /// on — which is the default — the payer is sent to the hosted checkout instead and this
   /// never arrives.
-  checkoutUnavailable('checkout_unavailable');
+  checkoutUnavailable('checkout_unavailable'),
+
+  /// The link did not carry the `return_state` the checkout was opened with.
+  ///
+  /// It is not this checkout's answer. Like [wrongInvoice], it is no reason to ask for
+  /// payment again before the invoice has been checked on your server.
+  wrongReturnState('wrong_return_state'),
+
+  /// The bank has not answered yet, so the payment may still go through.
+  ///
+  /// Only the payment sheet reports it. Do not take payment again: wait for the
+  /// `invoice.paid` webhook, or read the invoice on your server, until it is settled.
+  paymentPending('payment_pending'),
+
+  /// Card payments are paused for this merchant, so nothing was charged.
+  ///
+  /// Only the payment sheet reports it. The hosted checkout is paused too, so offering it
+  /// would only send the payer to the same refusal.
+  cardAcceptancePaused('card_acceptance_paused');
 
   const CheckoutResultCode(this.wireName);
 
@@ -97,6 +115,7 @@ class CheckoutResult {
     required this.status,
     this.invoiceId,
     this.invoiceStatus,
+    this.externalReference,
     this.code,
     this.message,
     this.returnUrl,
@@ -116,6 +135,14 @@ class CheckoutResult {
   /// an authorised or part-paid invoice is not an order to fulfil. Null when the link did
   /// not carry the field.
   final String? invoiceStatus;
+
+  /// The `external_reference` your server sent on `/init`, as the return link carried it.
+  ///
+  /// Information only. It is signed, but this package cannot check a signature: that takes
+  /// your hash token, which must never be in an app. Your server verifies the link with the
+  /// server SDK's `returnLinks.verify` and acts only on the values that returns, never on
+  /// this one. Null when the link carried none.
+  final String? externalReference;
 
   /// Why this is not a paid result, when the reason is worth branching on.
   final CheckoutResultCode? code;
@@ -144,6 +171,7 @@ class CheckoutResult {
       status: status,
       invoiceId: invoiceId,
       invoiceStatus: invoiceStatus,
+      externalReference: externalReference,
       code: code,
       message: message,
       returnUrl: returnUrl,
@@ -156,14 +184,15 @@ class CheckoutResult {
         other.status == status &&
         other.invoiceId == invoiceId &&
         other.invoiceStatus == invoiceStatus &&
+        other.externalReference == externalReference &&
         other.code == code &&
         other.message == message &&
         other.returnUrl == returnUrl;
   }
 
   @override
-  int get hashCode =>
-      Object.hash(status, invoiceId, invoiceStatus, code, message, returnUrl);
+  int get hashCode => Object.hash(status, invoiceId, invoiceStatus,
+      externalReference, code, message, returnUrl);
 
   @override
   String toString() {
@@ -178,6 +207,7 @@ class CheckoutOptions {
   const CheckoutOptions({
     required this.returnUrl,
     this.expectedInvoiceId,
+    this.expectedReturnState,
     this.googlePayInApp = false,
     this.ownSchemes = const <String>[],
     this.presentation,
@@ -218,6 +248,20 @@ class CheckoutOptions {
   /// always sends the invoice id.
   final Object? expectedInvoiceId;
 
+  /// The `return_state` your server sent on `/init`, as your server passed it to the app.
+  ///
+  /// The server copies it into the return link as `state`. Any app or web page on the phone
+  /// can open your return scheme with whatever it likes, and the app cannot check a
+  /// signature, so a value only your server and this app know is what lets the app refuse a
+  /// link it did not ask for. With this set, a link whose `state` differs, or that carries
+  /// none, is passed over and the checkout goes on waiting for its own.
+  ///
+  /// 1 to 128 letters, digits, `-` and `_`, which is the only thing the server accepts.
+  /// Anything else is refused with `GetPayInConfigError`. Make it unguessable, and send the
+  /// same value on `/init`: a checkout expecting a state the link never carries waits for a
+  /// link that does not come.
+  final String? expectedReturnState;
+
   /// Draw the checkout in the app's own screen on Android, which only offers Google Pay
   /// after Google has approved the app.
   ///
@@ -254,6 +298,7 @@ class OpenCheckoutOptions extends CheckoutOptions {
   const OpenCheckoutOptions({
     required super.returnUrl,
     super.expectedInvoiceId,
+    super.expectedReturnState,
     super.googlePayInApp,
     super.ownSchemes,
     super.presentation,

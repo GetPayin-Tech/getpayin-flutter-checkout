@@ -21,21 +21,22 @@ enum CardSaveStatus {
 
 /// What a finished card save hands back.
 ///
-/// A tokenization run is not a payment: PayLink authorizes one unit of currency to prove the
+/// A tokenization run is not a payment: GetPayIn authorizes one unit of currency to prove the
 /// card is live, vaults it, and releases the authorization straight away. So the invoice it
 /// runs against is *meant* to end unpaid, and reading it with the payment rules would report
 /// every successful save as a failure.
 ///
 /// This is still only a report of what the return link said. **The token is never on it**:
-/// the app-return bridge carries `success`, `invoice_id`, `invoice_status`, `message` and
-/// `signature`, and nothing else. The card token reaches you on the `card_token.created`
-/// webhook, which is also what tells you the save is real.
+/// the card token is not one of the fields this package reads off the link. The token
+/// reaches you on the `card_token.created` webhook, which is also what tells you the save
+/// is real.
 class CardSaveResult {
   /// Creates a card save result.
   const CardSaveResult({
     required this.status,
     this.invoiceId,
     this.verificationStatus,
+    this.externalReference,
     this.code,
     this.message,
     this.returnUrl,
@@ -47,6 +48,12 @@ class CardSaveResult {
   /// The verification invoice the run went against, when the link named one.
   final String? invoiceId;
 
+  /// The `external_reference` your server sent on `/init`, as the link carried it.
+  ///
+  /// Information only: this package cannot check a signature. Your server verifies the link
+  /// with the server SDK's `returnLinks.verify`.
+  final String? externalReference;
+
   /// What the link reported as the state of that verification.
   ///
   /// `AUTHORIZED` while the one-unit hold stands, `VOIDED` once it is released, `CAPTURED`
@@ -55,8 +62,9 @@ class CardSaveResult {
 
   /// Why this is not a save, when the reason is worth branching on.
   ///
-  /// Only [CheckoutResultCode.unreadableReturnLink], [CheckoutResultCode.wrongInvoice] and
-  /// [CheckoutResultCode.outcomeUnknown] can appear. A card the gateway refused carries no
+  /// Only [CheckoutResultCode.unreadableReturnLink], [CheckoutResultCode.wrongInvoice],
+  /// [CheckoutResultCode.wrongReturnState] and [CheckoutResultCode.outcomeUnknown] can
+  /// appear. A card the gateway refused carries no
   /// code, exactly as a declined payment does not.
   final CheckoutResultCode? code;
 
@@ -82,6 +90,10 @@ const String _unreadableMessage =
     'The card save returned without a status this package recognises. Check the card on '
     'your server before you offer it to the payer again.';
 
+const String _wrongReturnStateMessage =
+    'The return link did not carry the return state this card save was opened with, so it '
+    "is not this run's result.";
+
 const String _wrongInvoiceMessage =
     'The return link named a different verification from the one this card save was opened '
     "for, so it is not this run's result.";
@@ -93,7 +105,11 @@ const String _wrongInvoiceMessage =
 /// for one of them is refused — because it is the same link, signed the same way. What
 /// differs is only what a success is allowed to mean: here the invoice is expected to end
 /// unpaid, so the state of the verification is reported rather than held against it.
-CardSaveResult readCardSave(String url, {Object? expectedInvoiceId}) {
+CardSaveResult readCardSave(
+  String url, {
+  Object? expectedInvoiceId,
+  String? expectedReturnState,
+}) {
   final claim = readReturnClaim(url);
 
   if (claim.code == CheckoutResultCode.unreadableReturnLink) {
@@ -111,9 +127,23 @@ CardSaveResult readCardSave(String url, {Object? expectedInvoiceId}) {
         : CardSaveStatus.notSaved,
     invoiceId: claim.invoiceId,
     verificationStatus: claim.invoiceStatus,
+    externalReference: claim.externalReference,
     message: claim.message,
     returnUrl: url,
   );
+
+  if (save.status == CardSaveStatus.saved &&
+      !returnStateMatches(url, expectedReturnState)) {
+    return CardSaveResult(
+      status: CardSaveStatus.notSaved,
+      invoiceId: save.invoiceId,
+      verificationStatus: save.verificationStatus,
+      externalReference: save.externalReference,
+      code: CheckoutResultCode.wrongReturnState,
+      message: _wrongReturnStateMessage,
+      returnUrl: url,
+    );
+  }
 
   if (save.status != CardSaveStatus.saved || expectedInvoiceId == null) {
     return save;
@@ -127,6 +157,7 @@ CardSaveResult readCardSave(String url, {Object? expectedInvoiceId}) {
     status: CardSaveStatus.notSaved,
     invoiceId: save.invoiceId,
     verificationStatus: save.verificationStatus,
+    externalReference: save.externalReference,
     code: CheckoutResultCode.wrongInvoice,
     message: _wrongInvoiceMessage,
     returnUrl: url,
@@ -142,8 +173,11 @@ CardSaveResult readCardSave(String url, {Object? expectedInvoiceId}) {
 ///
 /// A checkout that went with no link and nobody able to confirm it keeps its
 /// [CheckoutResultCode.outcomeUnknown]: the card may have been saved, which is not a bug.
-CardSaveResult cardSaveFromCheckout(CheckoutResult checkout,
-    {Object? expectedInvoiceId}) {
+CardSaveResult cardSaveFromCheckout(
+  CheckoutResult checkout, {
+  Object? expectedInvoiceId,
+  String? expectedReturnState,
+}) {
   if (checkout.status == CheckoutStatus.cancelled) {
     return CardSaveResult(
         status: CardSaveStatus.cancelled, message: checkout.message);
@@ -159,5 +193,9 @@ CardSaveResult cardSaveFromCheckout(CheckoutResult checkout,
     );
   }
 
-  return readCardSave(link, expectedInvoiceId: expectedInvoiceId);
+  return readCardSave(
+    link,
+    expectedInvoiceId: expectedInvoiceId,
+    expectedReturnState: expectedReturnState,
+  );
 }
