@@ -19,6 +19,7 @@ import 'amount.dart';
 import 'billing_countries.dart';
 import 'billing_form.dart';
 import 'card_fields_controller.dart';
+import 'fields_page.dart' show outdatedPageMessage;
 import 'fields_protocol.dart';
 import 'fields_session.dart';
 import 'saved_card.dart';
@@ -43,6 +44,7 @@ class PaymentSheetConfiguration {
     this.onDiagnostic,
     this.keepTheCard = false,
     this.expectedInvoiceId,
+    this.expectedReturnState,
     this.amountLabel,
     this.wallets = const <PaymentWallet>[],
     this.savedCards = const <SavedCard>[],
@@ -86,7 +88,7 @@ class PaymentSheetConfiguration {
 
   /// Whether the payer is asked to keep the card for next time, while paying with it.
   ///
-  /// PayLink's own SDK draws that row and owns its wording, because the card networks want
+  /// GetPayIn's own SDK draws that row and owns its wording, because the card networks want
   /// explicit agreement before a credential is stored and only the party that showed the
   /// words can evidence what was agreed to. The sheet gives it a place in the card box.
   ///
@@ -131,6 +133,16 @@ class PaymentSheetConfiguration {
   /// [GetPayInCheckout.open] does: held to it, every payment would be refused.
   final Object? expectedInvoiceId;
 
+  /// The `return_state` your server sent on `/init`, as your server passed it to the app.
+  ///
+  /// It comes back on the return link as `state`. A link that does not carry it, a wallet's
+  /// or a card's, is refused: any app or page on the phone can open your return scheme with
+  /// the right invoice and a made-up outcome, and only your server and this app know the
+  /// state. 1 to 128 letters, digits, `-` and `_`; anything else makes
+  /// [GetPayInPaymentSheet.show] throw a [GetPayInConfigError]. Send the same value on
+  /// `/init`.
+  final String? expectedReturnState;
+
   /// The invoice the card box, the wallet and the hosted fallback are held to.
   ///
   /// The session's own invoice only when it can be read: `/init` reaches the app through
@@ -162,7 +174,7 @@ class PaymentSheetConfiguration {
   /// What it returns is a claim of payment, held to the rule every other one is: a `paid`
   /// naming an [CheckoutResult.invoiceStatus] other than `PAID` is not paid, and a `paid`
   /// without one is taken as it stands. So return the invoice your server's charge made,
-  /// with its id and status as PayLink answered. Past that rule the sheet takes the result
+  /// with its id and status as GetPayIn answered. Past that rule the sheet takes the result
   /// as your server reports it: your server confirms the charge.
   final Future<CheckoutResult> Function(SavedCard card)? chargeSavedCard;
 
@@ -188,6 +200,7 @@ class PaymentSheetConfiguration {
   OpenCheckoutOptions get hostedOptions => OpenCheckoutOptions(
         returnUrl: returnUrl,
         expectedInvoiceId: _invoiceToBind,
+        expectedReturnState: expectedReturnState,
         ownSchemes: ownSchemes,
       );
 }
@@ -198,7 +211,7 @@ class PaymentSheetConfiguration {
 /// Only the card number and security code are not, because they have to be rendered by the
 /// gateway; they sit in a box this sheet owns, on a page you host at your registered origin.
 /// Every call behind it goes to PayLink: the capture context, payer authentication and the
-/// charge are PayLink's endpoints, signed by a client token that names one payment.
+/// charge are GetPayIn's endpoints, signed by a client token that names one payment.
 ///
 /// Open it with [show]. The sheet ends by closing its own route, which is how it hands back
 /// what the payment ended with, so it has no constructor to place it on a screen of your own:
@@ -242,7 +255,7 @@ class GetPayInPaymentSheet extends StatefulWidget {
   /// Says so when the payment was opened to keep the card and the sheet was not asked to.
   ///
   /// `/init` with `tokenize` opens a save that completes only on the payer's agreement,
-  /// drawn by PayLink on the row [PaymentSheetConfiguration.keepTheCard] gives a place to.
+  /// drawn by GetPayIn on the row [PaymentSheetConfiguration.keepTheCard] gives a place to.
   /// Opened for a save and taken without that row, the payment goes through and no card is
   /// kept, which reads as a success from everywhere the integrator can see — so it is worth
   /// a line in their log. Said rather than refused, because the payment is a good one and a
@@ -262,7 +275,10 @@ class GetPayInPaymentSheet extends StatefulWidget {
 
   /// Presents the sheet and completes once the payment ends.
   ///
-  /// The result is a report of what PayLink said, never proof of payment: confirm the
+  /// Throws [GetPayInConfigError] when the return URL, the session's checkout URL,
+  /// `expectedInvoiceId` or `expectedReturnState` is unusable.
+  ///
+  /// The result is a report of what GetPayIn said, never proof of payment: confirm the
   /// `payment.*` webhook on your server before you deliver anything.
   ///
   /// It cannot be dragged away. A drag cannot be refused once it is under way, and a charge
@@ -283,6 +299,7 @@ class GetPayInPaymentSheet extends StatefulWidget {
     PaymentSheetConfiguration configuration,
   ) async {
     assertExpectedInvoiceId(configuration.expectedInvoiceId);
+    assertExpectedReturnState(configuration.expectedReturnState);
     assertReturnUrl(configuration.returnUrl);
     assertCheckoutUrl(configuration.session.checkoutUrl);
     _reportCardSaveNotAsked(configuration);
@@ -378,7 +395,7 @@ const double _closeRowHeight = 40;
 /// How long the sheet waits for a wallet's charge to start once the payer is back from the
 /// wallet's own sheet.
 ///
-/// Measured on an Android emulator against PayLink's sandbox: the page marked its charge
+/// Measured on an Android emulator against GetPayIn's sandbox: the page marked its charge
 /// 4.0 and 4.4 seconds after Google Pay's sheet had closed. The wait is several times that,
 /// because a payer on a slow network is the one most likely to press Back while nothing
 /// seems to happen.
@@ -542,7 +559,13 @@ class _GetPayInPaymentSheetState extends State<GetPayInPaymentSheet> {
 
   void _onPayment(FieldsPayment payment) {
     _settle(
-        resultFromPayment(payment, expectedInvoiceId: _config._invoiceToBind));
+      resultFromPayment(
+        payment,
+        expectedInvoiceId: _config._invoiceToBind,
+        expectedReturnState: _config.expectedReturnState,
+        strings: _config.strings,
+      ),
+    );
   }
 
   /// True from when the gateway has the charge until it answers.
@@ -574,7 +597,7 @@ class _GetPayInPaymentSheetState extends State<GetPayInPaymentSheet> {
   /// the sheet lets go after [_walletGrace] so a payer who dismissed the wallet is not
   /// stranded, but a wallet slower than that can still charge — and a saved card is charged
   /// on an invoice of its own, so the two would be two payments, which no per-invoice rule
-  /// on PayLink's side can refuse. The card form stays open either way: it pays this
+  /// on GetPayIn's side can refuse. The card form stays open either way: it pays this
   /// invoice, and a second charge on one invoice is refused.
   bool get _savedCardWouldBeSecond => _isSettling || _walletUnanswered;
 
@@ -704,6 +727,37 @@ class _GetPayInPaymentSheetState extends State<GetPayInPaymentSheet> {
         message: _config.strings.outcomeUnknown,
       );
 
+  /// What the sheet settles with when the bank has not answered a charge.
+  ///
+  /// The payment may still go through, so this is not a decline and never offers a retry or
+  /// a hand-over: either could be a second payment for the same order. Always the sheet's
+  /// own words, for the reason [_unconfirmed] gives.
+  CheckoutResult get _pending => CheckoutResult(
+        status: CheckoutStatus.notPaid,
+        code: CheckoutResultCode.paymentPending,
+        message: _config.strings.paymentPending,
+      );
+
+  /// What the sheet settles with when card payments are paused for this merchant.
+  ///
+  /// Nothing was charged, and the hosted checkout is paused too, so the payer is told rather
+  /// than handed over.
+  CheckoutResult get _paused => CheckoutResult(
+        status: CheckoutStatus.notPaid,
+        code: CheckoutResultCode.cardAcceptancePaused,
+        message: _config.strings.cardPaymentsPaused,
+      );
+
+  /// What a failure that ends the payment settles with, or null for any other failure.
+  ///
+  /// Two do: [FieldsFailure.paymentPending] and [FieldsFailure.cardAcceptancePaused]. Neither
+  /// is a retry, and neither is a reason to go to the hosted checkout.
+  CheckoutResult? _stopResultFor(FieldsFailure failure) => switch (failure) {
+        FieldsFailure.paymentPending => _pending,
+        FieldsFailure.cardAcceptancePaused => _paused,
+        _ => null,
+      };
+
   /// What leaving the sheet right now means: the payment it is showing, unconfirmed while
   /// anything is in flight or a wallet the payer opened has not answered, and cancelled
   /// otherwise.
@@ -731,17 +785,36 @@ class _GetPayInPaymentSheetState extends State<GetPayInPaymentSheet> {
   /// While another payment is in flight, the box is not what the payer is paying with. A
   /// failure that means it cannot run waits for that payment's answer, and any other is
   /// left to the box's own message: offering a retry would free the sheet mid-charge. That
-  /// includes PayLink saying the invoice is already paid, which is what the wallet's own
+  /// includes GetPayIn saying the invoice is already paid, which is what the wallet's own
   /// charge does to it: its answer says more than the box can.
   ///
   /// An invoice already paid with nothing else in flight settles unconfirmed: something
   /// paid it, and the sheet cannot say what.
+  ///
+  /// Two failures end the payment where it stands: [FieldsFailure.paymentPending], which says
+  /// the payment may still go through, and [FieldsFailure.cardAcceptancePaused], which says
+  /// nothing was charged and the hosted checkout is paused too. Neither is a retry and
+  /// neither hands the payer over. They give way to another payment in flight, and to a
+  /// wallet that may have charged, which can only be reported as unconfirmed.
+  ///
+  /// [FieldsFailure.paymentRefused] is the other kind: one attempt, retried on the same form.
   ///
   /// After a wallet the payer opened that never answered, a failure that means the box
   /// cannot run settles unconfirmed. That wallet can still charge, so the hosted checkout
   /// would be a second way to pay, and `checkoutUnavailable` would say nothing was charged.
   void _onFieldsFailure(FieldsError error) {
     if (_finished) {
+      return;
+    }
+
+    final stop = _stopResultFor(error.failure);
+
+    if (stop != null &&
+        !_anotherPaymentIsOut &&
+        !_walletStray &&
+        !_walletUnanswered) {
+      _settle(stop);
+
       return;
     }
 
@@ -759,7 +832,7 @@ class _GetPayInPaymentSheetState extends State<GetPayInPaymentSheet> {
       return;
     }
 
-    if (error.failure == FieldsFailure.alreadyPaid) {
+    if (error.failure == FieldsFailure.alreadyPaid || stop != null) {
       _settle(_unconfirmed);
 
       return;
@@ -816,6 +889,20 @@ class _GetPayInPaymentSheetState extends State<GetPayInPaymentSheet> {
       return;
     }
 
+    if (result.code == CheckoutResultCode.paymentPending) {
+      _close(
+        _Settled(
+          result.downgradedTo(
+            result.status,
+            code: CheckoutResultCode.paymentPending,
+            message: _config.strings.paymentPending,
+          ),
+        ),
+      );
+
+      return;
+    }
+
     if (result.status == CheckoutStatus.paid &&
         _config.successPause > Duration.zero) {
       _sayItWentThrough(result);
@@ -842,7 +929,7 @@ class _GetPayInPaymentSheetState extends State<GetPayInPaymentSheet> {
   ///
   /// The sheet is the last thing the payer sees of their own payment, and closing the
   /// moment the gateway answers reads as the sheet giving up rather than as it finishing.
-  /// It is still only a report of what PayLink said, not proof: the webhook is that.
+  /// It is still only a report of what GetPayIn said, not proof: the webhook is that.
   void _sayItWentThrough(CheckoutResult result) {
     setState(() {
       _answer = result;
@@ -953,6 +1040,44 @@ class _GetPayInPaymentSheetState extends State<GetPayInPaymentSheet> {
 
     _settle(result);
   }
+
+  /// Takes the wallet page's word that the bank has not answered its charge.
+  ///
+  /// Read as any answer is: the payment may still go through, so it ends held, and after a
+  /// wallet charge nobody was holding for it ends unconfirmed like every other answer.
+  void _onWalletPending() => _onWalletResult(_pending);
+
+  /// Takes a failure the wallet's page reported while nothing was charged through it.
+  ///
+  /// The wallet the payer opened, and the issuer's check on it, are over, so read as any
+  /// card-box failure is they would be another payment in flight, and a failure that ends
+  /// the payment would wait for an answer that is never coming. A wallet the payer opened
+  /// that never answered still counts: it can charge later, so the payment is reported as
+  /// unconfirmed.
+  void _onWalletFailure(FieldsError error) {
+    if (_finished) {
+      return;
+    }
+
+    setState(() {
+      _walletOpen = false;
+      _walletChallenge = false;
+    });
+    _onFieldsFailure(error);
+  }
+
+  /// Takes the wallet page's word that it predates the protocol this package speaks.
+  void _onWalletOutdated() => _onWalletFailure(
+        const FieldsError(
+          failure: FieldsFailure.pageOutdated,
+          message: outdatedPageMessage,
+        ),
+      );
+
+  /// Takes the wallet page's word that card payments are paused for this merchant.
+  void _onWalletPaused() => _onWalletFailure(
+        const FieldsError(failure: FieldsFailure.cardAcceptancePaused),
+      );
 
   /// Holds the sheet still once the wallet page says its charge is out.
   ///
@@ -1308,6 +1433,7 @@ class _GetPayInPaymentSheetState extends State<GetPayInPaymentSheet> {
           wallet: wallet,
           returnUrl: _config.returnUrl,
           expectedInvoiceId: _config._invoiceToBind,
+          expectedReturnState: _config.expectedReturnState,
           ownSchemes: _config.ownSchemes,
           height: _walletChallenge
               ? _challengeHeightIn(context)
@@ -1315,6 +1441,9 @@ class _GetPayInPaymentSheetState extends State<GetPayInPaymentSheet> {
           onComplete: _onWalletResult,
           onCharging: _onWalletCharging,
           onChargingAfterLeaving: _onWalletChargingAfterLeaving,
+          onPending: _onWalletPending,
+          onOutdated: _onWalletOutdated,
+          onPaused: _onWalletPaused,
           onUnavailable: _onWalletUnavailable,
           onChallenge: _onWalletChallenge,
         ),
@@ -1478,7 +1607,7 @@ class _GetPayInPaymentSheetState extends State<GetPayInPaymentSheet> {
 
   /// What the consent row needs beyond the row the box was drawn for.
   ///
-  /// Every other row is the height the sheet asked for. This one is PayLink's, framed and
+  /// Every other row is the height the sheet asked for. This one is GetPayIn's, framed and
   /// worded by them, and in some languages it wraps to a second line. The box is a fixed
   /// height around a web view, so a row that grew without the box growing with it would
   /// have its tick below the fold, with the pay button refusing and nothing on screen
