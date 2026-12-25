@@ -88,7 +88,10 @@ Future<void> pay(Order order) async {
 `result.status` is `paid`, `notPaid` or `cancelled`. Pass `expectedInvoiceId` whenever your
 server gave you one: left null, the checkout falls back to the invoice its own
 `checkout_url` names, which is the same invoice by a shorter route. A `notPaid` the package decided for itself carries a `code`, which a genuine
-decline does not. See [Taking payments](doc/taking-payments.md#code-on-a-notpaid).
+decline does not. See [Taking payments](doc/taking-payments.md#code-on-a-notpaid). Pass
+`expectedReturnState` as well, with the `return_state` your server sent on `/init`, to have
+the app refuse a link it did not ask for; see
+[Refusing a link your app did not ask for](doc/taking-payments.md#refusing-a-link-your-app-did-not-ask-for).
 
 > **The result in the app is not proof of payment.** Your return scheme is public, so
 > anything on the phone can forge that link. Confirm the `invoice.paid` webhook on your
@@ -138,8 +141,8 @@ hosted checkout when the fields cannot run.
 
 `GetPayInCheckout.saveCard` vaults a card for next time. A save is not a payment and is not
 read as one: the run authorises a single unit of currency to prove the card is live, then
-releases it. The token lands on your server with the `card_token.created` webhook and never
-touches the app. See [Saving a card](doc/saving-a-card.md).
+releases it. The token lands on your server with the `card_token.created` webhook and is
+not in the result the app gets. See [Saving a card](doc/saving-a-card.md).
 
 ## Documentation
 
@@ -147,7 +150,7 @@ touches the app. See [Saving a card](doc/saving-a-card.md).
 | ------------------------------------------ | ------------------------------------------------------------------------------------------ |
 | [Setup](doc/setup.md)                      | Prerequisites, install, the provider, routing, and the iOS and Android configuration.      |
 | [Taking payments](doc/taking-payments.md)  | Opening a checkout, reading the result, confirming it, retries, and using your own screen. |
-| [The payment sheet](doc/payment-sheet.md)  | The checkout as a sheet in your app, on PayLink's hosted card fields.                      |
+| [The payment sheet](doc/payment-sheet.md)  | The checkout as a sheet in your app, on GetPayIn's hosted card fields.                      |
 | [Saving a card](doc/saving-a-card.md)      | Vaulting a card for next time, and why the token never reaches the app.                    |
 | [Google Pay on Android](doc/google-pay.md) | Getting Google's approval for in-app Google Pay, and the device requirements.              |
 | [API reference](doc/api.md)                | Every export, option, type and error.                                                      |

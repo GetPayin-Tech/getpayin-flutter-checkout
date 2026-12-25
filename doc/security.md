@@ -135,7 +135,7 @@ run JavaScript — not for diagnostics, and not on Android either.
 
 The sheet adds one credential and one surface, and neither changes the rule above.
 
-**The client token is designed to live on a device.** PayLink mints it on `/init`, it is
+**The client token is designed to live on a device.** GetPayIn mints it on `/init`, it is
 encrypted, it lasts 60 minutes and it names exactly one payment. It cannot create a payment,
 refund, void or read anything back — everything your hash token can do, it cannot. The hash
 token stays on your server and signs `/init` and nothing else.
@@ -147,7 +147,7 @@ Apple Pay, so there is no channel to hand it over, and the token travels in the 
 which a browser does not send to a server.
 
 **A link to your page cannot choose its script.** The wallet surface's fragment also says
-which PayLink's SDK to load, and anyone can send a payer a link to the page on your origin.
+which GetPayIn's SDK to load, and anyone can send a payer a link to the page on your origin.
 So the page loads an SDK that a link names only when it is one of the PayLinks the page was
 generated for, compared by address and path, and otherwise does nothing. The card page is
 told its SDK over the channel, which no link can reach.
@@ -160,7 +160,7 @@ the page has to be served from the origin registered on your integration. The sh
 to load a page from anywhere else rather than showing an empty box, and a page sent
 elsewhere before its fields are live is reported the same way.
 
-**A charge is idempotent per invoice.** PayLink holds it behind a per-payment lock, so a
+**A charge is idempotent per invoice.** GetPayIn holds it behind a per-payment lock, so a
 double-tapped pay button is refused with `in_progress` rather than charged twice.
 
 **The card box answers one charge: its own.** The box is the one surface the package
@@ -175,22 +175,21 @@ pay. Only your registered origin may hold
 the box's top frame; a frame inside it may still load, because that is how all three are
 rendered.
 
-**The wallet button's page stays on your page or PayLink's.** It is the page the sheet takes
-the wallet's return link from, so its top frame may hold your registered origin, PayLink's
+**The wallet button's page stays on your page or GetPayIn's.** It is the page the sheet takes
+the wallet's return link from, so its top frame may hold your registered origin, GetPayIn's
 own pages (a "Mobile App" integration's return link forwards the payer through one) and the
 return link, and nothing else. Frames inside it load as they need to. A page sent elsewhere
 before it has loaded takes the wallet away, rather than leave an empty row.
 
 ## Saving a card
 
-A vaulted card's token never travels through the app. The app-return bridge builds exactly
-`success`, `invoice_id`, `invoice_status`, `message` and `signature` — there is no
-`card_token` on it, and a token that unlocks a stored card has no business on a public app
-scheme that anything on the phone can invoke.
+A vaulted card's token is never handed to your app's code. The package reads no token off the
+return link into any result. The link can carry other fields the package does not read. Send
+the raw `returnUrl` only to your own server, and never log it or pass it on.
 
-It reaches your server on the `card_token.created` webhook, and charging it is a call your
-server signs with your hash token. So a stolen return link cannot save a card, cannot read
-one, and cannot spend one.
+The token you act on reaches your server on the `card_token.created` webhook, and charging it
+is a call your server signs with your hash token. So a return link cannot save a card, cannot read
+one and cannot spend one.
 
 The verification run itself is a real authorization — one unit of currency, released
 straight away — which is why `GetPayInCheckout.saveCard` reads the link as a save rather
@@ -199,11 +198,11 @@ the payer a card they can use.
 
 ## Reading the return link
 
-The link is read by exact field name (`success`, `invoice_id`, `invoice_status`, `message`),
-and the values are taken as sent. A link is refused outright when it repeats any field,
-carries a name only a looser reader would take for one of those four (`Success`,
-`invoiceId`, `%73uccess`), or carries a name with a bracket or a control character in it,
-which a server may read as one of those four.
+The link is read by exact field name (`success`, `invoice_id`, `invoice_status`, `message`,
+`external_reference` and `state`), and the values are taken as sent. A link is refused
+outright when it repeats any field, carries a name only a looser reader would take for one of
+those (`Success`, `invoiceId`, `%73uccess`), or carries a name with a bracket or a control
+character in it, which a server may read as one of them.
 
 That keeps this reader and a server checking the link's `signature` from ever reading
 different values out of one link. A reader that folded case or took the first copy of a field
@@ -215,12 +214,25 @@ A refused link is `notPaid` with `CheckoutResultCode.unreadableReturnLink`. A ge
 decline carries no code, which is how the two are told apart. The link's own message would
 not, because GetPayIn always sends one.
 
+**The app never checks a signature.** That takes your hash token, which must never be in an
+app, so the link's `signature` and `signature_v2` are for your server. `external_reference` is
+on the result for information only, and your server acts on the values its own verification
+returns. `return_state` is how the app does the part it can: it refuses a link that lacks a
+value only your server and the app know, a decline included, so a link carrying `success=0`
+is refused for want of the state just as one carrying `success=1` is. See
+[Refusing a link your app did not ask for](taking-payments.md#refusing-a-link-your-app-did-not-ask-for).
+
 ## What is out of scope
 
-1. **Forging the exact return link.** An attacker who opens your app with a correctly shaped
-   link naming the right invoice at the right moment can make the app *display* a success.
-   They cannot make your server believe it. This is why the webhook check is not optional.
-2. **A compromised device.** Root, a malicious keyboard, screen recording. Nothing a payment
+1. **A correctly shaped return link.** A link that names the right invoice at the right
+   moment can make the app *display* a success, but it cannot make your server believe it.
+   This is why the webhook check is not optional. `expectedReturnState` narrows this: with it
+   set, the app refuses a link that does not carry the `return_state` your server sent on
+   `/init`, or put on a saved card's challenge links, so a link without that value is passed
+   over rather than displayed, decline or success. It is a shared value, not a signature, so
+   keep it out of screen recordings and logs. Your server's check is still the one that
+   counts.
+2. **A compromised device.** Root, a keyboard app you do not trust, screen recording. Nothing a payment
    SDK does survives that.
 3. **Your own deep-link routes.** The package refuses to hand your scheme back to the OS
    from the checkout, but your app's routes should validate their own input regardless.
@@ -233,6 +245,9 @@ not, because GetPayIn always sends one.
       fulfilling.
 - [ ] `expectedInvoiceId` is passed on every `open()` call, and is never null when your
       server returned an invoice id.
+- [ ] `expectedReturnState` is passed with a fresh `return_state` for each payment, sent on
+      `/init` as well, or put on the final link of each saved-card challenge your own server
+      builds.
 - [ ] `declareHostAppSchemes` lists every scheme your app answers to.
 - [ ] The Mobile App Return Scheme is specific to your app.
 - [ ] You have added no scripts to the checkout view.

@@ -1,6 +1,6 @@
 ---
 name: getpayin-checkout
-description: Take GetPayIn payments in a Flutter app with getpayin_checkout. Apple Pay, Google Pay and card, either on the hosted checkout or on a payment sheet built from PayLink's hosted card fields. Use when adding or debugging in-app payments in Flutter, when the user mentions GetPayIn, PayLink, Apple Pay or Google Pay in Flutter, a payment WebView, a payment return deep link, GetPayInProvider, GetPayInCheckout.open, GetPayInPaymentSheet, hosted card fields, PayLinkFieldsSession, or symptoms such as a missing wallet button, HTTP 403 from a checkout link, an unmatched route after paying, or an app that never receives the payment result.
+description: Take GetPayIn payments in a Flutter app with getpayin_checkout. Apple Pay, Google Pay and card, either on the hosted checkout or on a payment sheet built from GetPayIn's hosted card fields. Use when adding or debugging in-app payments in Flutter, when the user mentions GetPayIn, GetPayIn, Apple Pay or Google Pay in Flutter, a payment WebView, a payment return deep link, GetPayInProvider, GetPayInCheckout.open, GetPayInPaymentSheet, hosted card fields, PayLinkFieldsSession, or symptoms such as a missing wallet button, HTTP 403 from a checkout link, an unmatched route after paying, or an app that never receives the payment result.
 ---
 
 # GetPayIn checkout in Flutter
@@ -121,6 +121,8 @@ When integrating:
 5. **Always pass `expectedInvoiceId`.** It makes the package refuse a paid link naming a
    different invoice. Never leave it null when the server returned an invoice id — in Dart
    that is indistinguishable from a field the server omitted, and it turns the check off.
+   Also pass `expectedReturnState` when the server sends a `return_state` on `/init`: it
+   makes the package pass over a return link that does not carry it. `saveCard` refuses it.
 6. **Keep `googlePayInApp: false`** unless the user confirms Google has approved their app.
    Setting it early gives Android payers an app screen with no Google Pay button and no
    error.
@@ -172,7 +174,10 @@ Match the symptom first; most of these failures are silent.
 | A real payment came back `cancelled`       | A scheme mismatch; the webhook is the authority                                                            |
 | `notPaid` naming a different invoice       | `expectedInvoiceId` refused a mismatched link; check which invoice the server created                      |
 | The sheet shows an empty card box          | The page is not served from the registered origin, or hosted fields are off for the company                |
-| The sheet went to the hosted checkout      | One of the six fatal fields failures; that fallback is deliberate                                          |
+| The sheet went to the hosted checkout      | A fatal fields failure other than held or paused; that fallback is deliberate                              |
+| The sheet ended `paymentPending`           | The bank has not answered; never charge again, wait for the webhook                                        |
+| The sheet ended `cardAcceptancePaused`     | Card payments are paused for the merchant; nothing was charged and the hosted checkout is paused too       |
+| The sheet reports `page_outdated`          | The hosted fields page is older than the package; host the page from the same release                      |
 
 ## API surface
 

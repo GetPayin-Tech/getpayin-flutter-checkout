@@ -129,7 +129,12 @@ Writing a second copy of one of these is the bug.
     screen checks again when the tap lands. A card box that fails while another payment is
     out waits for that payment to end: handing over then is a second way to pay. After a
     wallet that never answered it settles `outcomeUnknown` instead of handing over. The close
-    stays, because a charge can hang.
+    stays, because a charge can hang. A payment the bank has not answered (`pending`, a
+    `payment_pending` failure, the wallet's `paylink-pending` mark) is never a decline and never
+    a hand-over, and card payments paused ends the sheet with nothing handed over. The page
+    states a version, and the host refuses one that states none or an older one; the wallet
+    page's marks are read only off the registered origin. Change the page and the version
+    together, and regenerate `doc/paylink-fields.html`.
 
 ## House style
 

@@ -25,6 +25,7 @@ Future<void> pay(Order order) async {
     OpenCheckoutOptions(
       returnUrl: 'myapp://payment-return',
       expectedInvoiceId: payment.invoiceId,
+      expectedReturnState: payment.returnState,
       googlePayInApp: false,
     ),
   );
@@ -44,7 +45,9 @@ Future<void> pay(Order order) async {
 ```
 
 A `code` means the package refused the link rather than the card being declined. The payer
-may well have paid, so check the invoice instead of asking them to pay again.
+may well have paid, so check the invoice instead of asking them to pay again. Passing
+`expectedReturnState` is optional but worth it: see
+[Refusing a link your app did not ask for](#refusing-a-link-your-app-did-not-ask-for).
 
 Pass `checkoutUrl` **in memory**. A route parameter decodes it twice and the checkout
 answers HTTP 403.
@@ -68,7 +71,7 @@ with `CheckoutResultCode.outcomeUnknown` instead, for the same reason, and so is
 your app takes away after that.
 
 Leaving the cart as it was is safe. Creating a second payment is what is not: that is a
-new invoice, and nothing on PayLink's side can tell it is the same order. Reopening the
+new invoice, and nothing on GetPayIn's side can tell it is the same order. Reopening the
 **same** `checkout_url` is safe either way — a paid invoice is never charged twice; the
 hosted checkout answers that it is already complete, and the payment sheet settles it with
 `CheckoutResultCode.outcomeUnknown`, which tells you to read the invoice. A hosted checkout
@@ -85,17 +88,22 @@ A `notPaid` the package decided for itself carries a `code`; a genuine decline c
 none. It is the stable value to branch on and to look a message of your own up by, where
 `message` is text for the payer and changes with your app's language.
 
-| `code`                                        | What happened                                           | What to do                                                           |
-| --------------------------------------------- | ------------------------------------------------------- | -------------------------------------------------------------------- |
-| `null`                                        | The checkout declined or failed the payment.            | Show `message`. Offer a retry.                                       |
-| `CheckoutResultCode.unreadableReturnLink`     | The link's own fields could not be read.                | Check the invoice on your server. Alert on this one; it is a bug.    |
-| `CheckoutResultCode.wrongInvoice`             | A paid claim named another invoice.                     | Check the invoice on your server. Do not retry blindly.              |
-| `CheckoutResultCode.unexpectedInvoiceStatus`  | A paid claim whose invoice status is not `PAID`.        | Check the invoice on your server. An authorised invoice is not paid. |
-| `CheckoutResultCode.outcomeUnknown`           | No answer came back, or the invoice was already paid.   | Check the invoice on your server. Never charge again on this one.    |
-| `CheckoutResultCode.checkoutUnavailable`      | The payment sheet could not be shown at all.            | Nothing was charged. Open the hosted checkout, or show `message`.    |
+| `code`                                       | What happened                                         | What to do                                                           |
+| -------------------------------------------- | ----------------------------------------------------- | -------------------------------------------------------------------- |
+| `null`                                       | The checkout declined or failed the payment.          | Show `message`. Offer a retry.                                       |
+| `CheckoutResultCode.unreadableReturnLink`    | The link's own fields could not be read.              | Check the invoice on your server. Alert on this one; it is a bug.    |
+| `CheckoutResultCode.wrongInvoice`            | A paid claim named another invoice.                   | Check the invoice on your server. Do not retry blindly.              |
+| `CheckoutResultCode.unexpectedInvoiceStatus` | A paid claim whose invoice status is not `PAID`.      | Check the invoice on your server. An authorised invoice is not paid. |
+| `CheckoutResultCode.wrongReturnState`        | The link did not carry the `expectedReturnState`.     | Check the invoice on your server. Do not retry blindly.              |
+| `CheckoutResultCode.outcomeUnknown`          | No answer came back, or the invoice was already paid. | Check the invoice on your server. Never charge again on this one.    |
+| `CheckoutResultCode.checkoutUnavailable`     | The payment sheet could not be shown at all.          | Nothing was charged. Open the hosted checkout, or show `message`.    |
 
 The payer may well have paid on every one of those but the last, so none of them is a
 reason to ask for payment again before the invoice has been checked on your server.
+
+The payment sheet adds two more, `CheckoutResultCode.paymentPending` and
+`CheckoutResultCode.cardAcceptancePaused`. See
+[Held, refused and paused payments](payment-sheet.md#held-refused-and-paused-payments).
 
 If your company authorises cards and captures them later, a checkout that went through ends
 with `unexpectedInvoiceStatus` and `invoiceStatus` `AUTHORIZED`: the card is authorised, not
@@ -115,7 +123,7 @@ created.
 
 Verified means its `signature` checks out: recompute it on your server with your hash token
 and compare the two in constant time, before you act on anything else in the webhook.
-PayLink's integration guide, served at `/docs/payment_integration/` on your PayLink host,
+GetPayIn's integration guide, served at `/docs/payment_integration/` on your GetPayIn host,
 says which fields the signature covers for each event. The example app's test server does
 not check webhooks: it is for trying the package, never for production.
 
@@ -139,11 +147,11 @@ try {
 }
 ```
 
-| Error                          | Cause                                                                                                              |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
-| `GetPayInConfigError`          | `checkoutUrl` is not an http(s) URL, `returnUrl` has no scheme, or `expectedInvoiceId` cannot be an invoice id.    |
-| `GetPayInProviderMissingError` | An in-app checkout with no `GetPayInProvider` mounted, or one that cannot reach a `Navigator`.                     |
-| `GetPayInSessionBusyError`     | Another checkout is still open. Usually a double tap.                                                              |
+| Error                          | Cause                                                                                                                                                                 |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GetPayInConfigError`          | `checkoutUrl` is not an http(s) URL, `returnUrl` has no scheme, `expectedInvoiceId` cannot be an invoice id, or `expectedReturnState` is not what the server accepts. |
+| `GetPayInProviderMissingError` | An in-app checkout with no `GetPayInProvider` mounted, or one that cannot reach a `Navigator`.                                                                        |
+| `GetPayInSessionBusyError`     | Another checkout is still open. Usually a double tap.                                                                                                                 |
 
 That one is a double tap on Pay, which is worth ignoring rather than reporting. It is the
 common one. Either guard the button with
@@ -161,11 +169,11 @@ refused with `GetPayInConfigError` rather than quietly turning the check off.
 
 After a decline, the old checkout link can still be paid until it expires. For a retry,
 open the same `checkoutUrl` again. Create a **new** payment only after you have checked the
-old invoice on your server: a new payment is a new invoice, and nothing on PayLink's side
+old invoice on your server: a new payment is a new invoice, and nothing on GetPayIn's side
 can tell it is the same order.
 
 A retry that is declined **the same way** can come back as `cancelled` rather than as the
-decline. PayLink builds the return link from the invoice, the status and the message, none
+decline. GetPayIn builds the return link from the invoice, the status and the message, none
 of which carry the time, so the second decline arrives as the same link letter for letter —
 and a link the package has already settled a checkout with is refused for ten minutes,
 because a link handed over twice would otherwise answer the next checkout with the last
@@ -240,8 +248,9 @@ Three things to know when you do this:
 
 ## What the result is read from
 
-GetPayIn's return link carries `success`, `invoice_id`, `invoice_status`, `message` and
-`signature`. The package reads four of them:
+GetPayIn's return link can carry these fields: `success`, `invoice_id`, `invoice_status`,
+`message`, `external_reference`, `signature`, `signature_v2` and `state`. The package reads
+five of them into the result, and one more to check the link:
 
 1. `success`: `1` is `paid` and `0` is `notPaid`. Any other value, or no value, is
    `notPaid` with `unreadableReturnLink`.
@@ -249,25 +258,102 @@ GetPayIn's return link carries `success`, `invoice_id`, `invoice_status`, `messa
 3. `invoice_status` becomes `invoiceStatus`. A paid link carrying anything but `PAID` is
    reported as `notPaid` with `unexpectedInvoiceStatus`.
 4. `message` becomes `message`.
+5. `external_reference` becomes `externalReference`, when your server sent one on `/init`.
+   See [`external_reference`](#external_reference).
+6. `state` is compared with `expectedReturnState` and never reported. See
+   [Refusing a link your app did not ask for](#refusing-a-link-your-app-did-not-ask-for).
+
+`signature` and `signature_v2` are not read. They are for your server, and they stay in
+`returnUrl`. The link can carry other fields the package does not read either. Send the raw
+`returnUrl` only to your own server, and never log it or pass it on.
 
 Names must match exactly, values are taken as sent, and the link is reported as `notPaid`
 with `unreadableReturnLink` when it repeats **any** field or carries a name only a looser
-reader would take for one of those four (`Success`, `invoiceId`, `%73uccess`). Nothing else
+reader would take for one of those six (`Success`, `invoiceId`, `%73uccess`). Nothing else
 on the link is read, so a field GetPayIn does not send, such as `status=paid`, cannot change
 the outcome. A forged link can still say `success=1`, which is why your server confirms the
 payment.
 
-The whole link stays in `returnUrl`, so your server can check its `signature`. If it does,
-read the values from the link the same strict way: exact names, no case folding, no decoding
-of names, and refuse a field that appears twice, `signature` included. A looser reader could
-take a different `invoice_id` from the one the signature covers, and accept a genuine link
-for one invoice as payment for another.
+### Which fields are signed
+
+| Field                                                | Signed                                 |
+| ---------------------------------------------------- | -------------------------------------- |
+| `success`, `invoice_id`, `invoice_status`, `message` | Yes, by `signature` and `signature_v2` |
+| `external_reference`                                 | Yes, by both, when it is present       |
+| `signature`, `signature_v2`                          | They are the signatures                |
+| `state`                                              | No                                     |
+
+`state` is not signed on purpose: it protects the link by being impossible to guess, not by
+a signature. On a card save, it is the `card_token.created` webhook that says the card is real.
+
+**The app never verifies a signature.** Checking one takes your hash token, and a hash token
+in an app is a hash token in every copy of it. Your server verifies the link. Send it the
+whole `returnUrl` and let the server SDK's `returnLinks.verify` read it, then act only on
+the values `verify` returns, never on the app's own `invoiceId`, `invoiceStatus` or
+`externalReference`. Use `signature_v2`, which ties every value to its field.
+
+The whole link stays in `returnUrl`, so your server can check it. If you read the values
+yourself, read them the same strict way: exact names, no case folding, no decoding of names,
+and refuse a field that appears twice, `signature` included. A looser reader could take a
+different `invoice_id` from the one the signature covers, and accept a genuine link for one
+invoice as payment for another.
 
 A valid signature is still not enough on its own. Before you trust it, also require
 `invoice_id` to be digits only, `invoice_status` to be one of GetPayIn's statuses, and
 `invoice_id` to be the invoice you created for this order. The `invoice.paid` webhook goes
 from GetPayIn straight to your server and never passes through the phone, which is why it is
 the one to fulfil orders on.
+
+### `external_reference`
+
+If your server sent an `external_reference` on `/init`, the link carries it and the result
+reports it as `externalReference`. It is for information, for example to show which order a
+payer was returned from.
+
+The app cannot check it, so it is no more trustworthy than any other field on the link. To
+find an order by it, do that on your server, after `returnLinks.verify` has accepted the
+link, and use the value `verify` gives back.
+
+## Refusing a link your app did not ask for
+
+Your return scheme is public, so any web page or app on the phone can open it with the right
+invoice and an outcome of its own choosing. `expectedInvoiceId` catches a link for another
+invoice. It does not catch a made-up decline or success for the payer's own invoice. The
+app cannot check a signature, so `return_state` closes that gap with a value only your
+server and your app know.
+
+1. **Your server sends `return_state` on `/init`.** A random, unguessable value, 1 to 128
+   letters, digits, `-` and `_`, and a fresh one for each `/init`: a value reused is a value
+   a link from an earlier payment can carry. GetPayIn keeps it on the invoice.
+2. **Your server hands the same value to the app**, alongside the `checkout_url`.
+3. **The app passes it as `expectedReturnState`**, to `open`, the checkout view or the
+   payment sheet. `saveCard` does not take it: `tokens/init` has no `return_state`.
+4. **GetPayIn copies it into the return link as `state`.** The link is only this checkout's
+   answer if it carries the same value.
+
+```dart
+final result = await GetPayInCheckout.open(
+  checkoutUrl,
+  OpenCheckoutOptions(
+    returnUrl: 'myapp://payment-return',
+    expectedInvoiceId: invoiceId,
+    expectedReturnState: returnState,
+  ),
+);
+```
+
+A link whose `state` differs, or that carries none, is passed over: the checkout goes on
+waiting for its own link, exactly as for a link naming another invoice. A payer who closes a
+checkout that has passed one over is reported as `outcomeUnknown`, never `cancelled`. A paid
+result read from a link without the state, by the lower-level readers, is `notPaid` with
+`CheckoutResultCode.wrongReturnState`.
+
+Send the same value on `/init` as you pass here. An app that expects a state the link never
+carries waits for a link that does not come. A value that is not 1 to 128 letters, digits,
+`-` and `_` is refused with `GetPayInConfigError`, because it could never match.
+
+The state is not a signature and does not replace one. It makes a link your app did not ask
+for easier to refuse. Your server still confirms the payment.
 
 ## Next
 
