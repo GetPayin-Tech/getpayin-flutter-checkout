@@ -4,6 +4,84 @@ All notable changes to this package are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the package follows
 [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.3.0
+
+The card page, `doc/paylink-fields.html`, changed in this version, and the payment sheet
+refuses a copy from an earlier release with `page_outdated` before any charge. If you host it
+for the payment sheet, make a new copy with `tool/write_fields_page.dart` (or take the one in
+`doc/`) and upload it in place of the old one.
+
+### Breaking
+
+- `CheckoutResultCode` has three new values: `wrongReturnState`, `paymentPending` and
+  `cardAcceptancePaused`. A `switch` over `result.code` that is exhaustive, or that treats
+  every code it does not know as "check the invoice", needs a case for each. Of the three,
+  `cardAcceptancePaused` is the only one where nothing was charged.
+- `FieldsFailure` has three new values: `paymentPending`, `paymentRefused` and
+  `cardAcceptancePaused`. Before, each was read as `unknown`, which handed the payer to the
+  hosted checkout. Now `paymentPending` and `cardAcceptancePaused` end the sheet without a
+  hand-over (`sendsPayerToHostedCheckout` is false for both, and `fatal` is true for both),
+  and `paymentRefused` is a retry on the same form.
+- A charge the bank has not answered is no longer reported as a decline the payer can retry.
+  The fields page now forwards `pending`, and the sheet ends with `paymentPending` and tells
+  the payer not to pay again. A wallet payment held the same way ends the same way. A saved
+  card your own server holds can be returned as `notPaid` with `paymentPending` and ends the
+  same way.
+- The fields page states its protocol version. The card page sends `pageVersion` on `ready`
+  and on every payment says whether the bank answered (`pending`, `false` included), and the
+  wallet page writes `paylink-page-2` on its own address as soon as it has its token. A host
+  that sees no version, or an older one, ends with `page_outdated` before any charge, on the
+  card form and on the wallet button, so a page copied from 0.2.x is refused instead of
+  reading a held payment as a decline. Host the new `doc/paylink-fields.html`. The wallet
+  page is given 4 seconds after it loads to state its version. A wallet page that marks its
+  charge inside that wait is not refused, because the charge is already out: the sheet
+  settles any answer from it other than paid as `outcomeUnknown`, and never offers the
+  wallet again.
+- The return link reader now also reads `state` and `external_reference`. A return link whose
+  own query carries a name that is a different spelling of either of them, such as `State`, `STATE` or
+  `externalReference`, reads as `unreadableReturnLink`, as `Success` and `invoiceId` already
+  did. Rename any query parameter of your own on the return link that looks like one of the
+  read names.
+- The wallet surface reads two new marks, `paylink-pending` and `paylink-paused`, off the
+  wallet page's address, and only off the origin the integration registered: a mark on any
+  other address is ignored. The wallet page you host has to be the 0.3.0 one for a held
+  wallet payment to be reported, and for a merchant whose card payments are paused to end the
+  sheet as `cardAcceptancePaused` instead of leaving the wallet button up.
+- `CheckoutResult` and `CardSaveResult` have a new field, `externalReference`, and
+  `CheckoutResult` compares it. `FieldsReady` has an optional `pageVersion`, `FieldsPayment`
+  an optional `pending`, and `resultFromPayment`, `returnLinkAnswers`, `settlePaidClaim`,
+  `resolveReturn`, `readCardSave` and `cardSaveFromCheckout` take the state too.
+
+### Added
+
+- `expectedReturnState`, on `OpenCheckoutOptions`, `GetPayInCheckoutView`,
+  `CheckoutNavigationHandler`, `WalletSurface` and `PaymentSheetConfiguration`. Pass the
+  `return_state` your server sent on `/init`: a return link whose `state` differs, or that
+  carries none, is passed over, and a paid claim read from one is `notPaid` with
+  `wrongReturnState`. A value that is not 1 to 128 letters, digits, `-` and `_` is refused
+  with `GetPayInConfigError`. `readReturnState`, `returnStateMatches` and
+  `returnStatePattern` come with it. `saveCard` refuses it with `GetPayInConfigError`:
+  `tokens/init` takes no `return_state`, so a card save's return link never carries a
+  `state`.
+- `externalReference` on `CheckoutResult` and `CardSaveResult`: the `external_reference` the
+  return link carried, for information only. The app cannot check a signature, so your server
+  verifies the link and acts only on the values that returns.
+- `paymentPending` and `cardPaymentsPaused` on `PaymentSheetStrings`, the sheet's words for a
+  held payment and for paused card payments.
+
+### Changed
+
+- `GetPayInCheckout.busy` stays true, and a new checkout or sheet throws
+  `GetPayInSessionBusyError`, while a challenge checkout lent to a saved card's charge is
+  still open after the payment sheet has closed. A second challenge is refused while the
+  first is open.
+- `doc/paylink-fields.html` forwards `pending` on a charge, states its version, and marks a
+  held wallet charge, a paused merchant and its version on its own address.
+- The documentation lists every field of the return link and which of them are signed, says
+  that keeping a card from a hosted fields payment needs `tokenize` and
+  `tokenization_consent_text` on `/init`, calls the consent wording GetPayIn's own,
+  and explains what `expectedReturnState` does and does not protect against.
+
 ## 0.2.1
 
 The card page, `doc/paylink-fields.html`, changed in this version. If you host it for the
@@ -37,7 +115,7 @@ that live in the page: the SDK addresses, and the consent row's height.
   payer was told the checkout needed an app their phone could not open — for a step that
   needed no app at all. The page is held to the rule a fallback page is held to, so such a
   link still reaches nothing a plain link could not.
-- The card box grows with the consent row when PayLink's framed row is taller than a row of
+- The card box grows with the consent row when GetPayIn's framed row is taller than a row of
   the sheet's own, which it is where the wording wraps to a second line. The box is a fixed
   height around a web view, so the tick sat below the fold and the pay button refused with
   nothing on screen saying why. The page reports the row's height and the box takes it.
@@ -73,7 +151,7 @@ published, so this entry lists everything that changed since that tag.
 
 - `CheckoutResultCode.outcomeUnknown`, for a charge that went out and whose answer never
   came back — the network went, the page died, the payer closed the sheet mid-charge, your
-  own server threw after it had called — and for an invoice PayLink says is already paid.
+  own server threw after it had called — and for an invoice GetPayIn says is already paid.
   The one result that is neither a payment nor a refusal: read the invoice, and never take
   payment again on it. `PaymentSheetStrings.outcomeUnknown` is what the payer is told then;
   never "try another card", because the card may already have been charged.
@@ -83,7 +161,7 @@ published, so this entry lists everything that changed since that tag.
 - `GetPayInCheckoutView.onPageLoaded`, which tells a failure that may follow a charge from
   one before the checkout ever loaded.
 - `FieldsFailure.alreadyPaid`, `notPayable`, `expired` and `consentRequired`, so every code
-  PayLink's fields send about a payment has a name, and `FieldsFailure.pageOutdated` for a
+  GetPayIn's fields send about a payment has a name, and `FieldsFailure.pageOutdated` for a
   card page older than the package.
 - `WalletSurface.onCharging`, which says a wallet charge is out; `onChargingAfterLeaving`,
   which says it was marked as the button left the screen; `onUnavailable`, which says
@@ -103,8 +181,8 @@ published, so this entry lists everything that changed since that tag.
   messages that carry the key back, because anything the page frames can post to it. A page
   from an older version sends no key; the sheet notices before the payer can pay and hands
   them to the hosted checkout with `page_outdated`.
-- The card page loads an SDK its own link names only from a PayLink it was generated for:
-  anyone can send a payer a link to it. Name every PayLink whose wallet payments it takes,
+- The card page loads an SDK its own link names only from a GetPayIn it was generated for:
+  anyone can send a payer a link to it. Name every GetPayIn whose wallet payments it takes,
   with `buildFieldsPageHtml(otherSdkUrls:)` or as more hosts to `tool/write_fields_page.dart`.
 - A checkout is settled only by a return link that arrives while it is watching. The package
   listens for deep links once, as `GetPayInProvider` mounts, and a link that reaches the app
@@ -162,7 +240,7 @@ may already have been charged, or a way a payment that went through was reported
   as a card's does, and holds the sheet while it is up. It was drawn inside the wallet's
   button-high row, where the payer could not answer it. The card page changed with it:
   generate it again and upload the new copy.
-- The wallet button's page may go only to your registered origin, PayLink's own pages and
+- The wallet button's page may go only to your registered origin, GetPayIn's own pages and
   the return link, as the card box's may go only to your origin. It could go to any web
   page, which could then hand back a "paid" for the invoice.
 - A `GetPayInProvider` that goes while its checkout screen stays, as one inside a router
@@ -177,7 +255,7 @@ may already have been charged, or a way a payment that went through was reported
   to the hosted checkout. Nothing falls back once a charge is out.
 - A card form that fails while another payment is in flight waits for that payment to end
   before it hands the payer over, and after a wallet that never answered it settles
-  `outcomeUnknown` instead. PayLink saying the invoice is already paid waits the same way, so
+  `outcomeUnknown` instead. GetPayIn saying the invoice is already paid waits the same way, so
   the wallet charge that paid it is reported as paid.
 - A late failure of one card charge could end the next one, and an error the SDK reported on
   its own could end whatever charge was running. Each charge's failure now carries that
@@ -226,7 +304,7 @@ same checkout, the same return-link rules and the same security model.
 - The browser-sheet presentation on `url_launcher`, with the sheet's dismissal read from the
   app's own lifecycle and a grace period for a return link that races it.
 - `GetPayInPaymentSheet`: the same payment taken on a sheet in your own app, with a wallet
-  button, the payer's saved cards, a card form and one pay button, running on PayLink's
+  button, the payer's saved cards, a card form and one pay button, running on GetPayIn's
   hosted card fields. The card number and security code are still rendered by the gateway,
   on a page you host at your registered origin; everything around them is Flutter. See
   [The payment sheet](doc/payment-sheet.md).
