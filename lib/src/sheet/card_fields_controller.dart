@@ -19,7 +19,7 @@ import 'sheet_style.dart';
 ///
 /// The box is a web view because the card number and security code have to be rendered by
 /// the gateway, and nothing else on the sheet is. This owns the whole of that boundary:
-/// Flutter asks it to pay, it answers with what PayLink said.
+/// Flutter asks it to pay, it answers with what GetPayIn said.
 ///
 /// Scripting this web view is deliberate and safe, unlike the hosted checkout's: the page
 /// here shows no wallet, and WebKit only turns Apple Pay off on a page the host has
@@ -63,7 +63,7 @@ class CardFieldsController extends ChangeNotifier {
 
   /// Whether the box carries the row where the payer agrees to the card being kept.
   ///
-  /// PayLink's own SDK writes that row, wording and all: the card networks want explicit
+  /// GetPayIn's own SDK writes that row, wording and all: the card networks want explicit
   /// agreement before a credential is stored, and only the party that showed the words can
   /// evidence what was agreed to. The sheet says where it goes, never what it says.
   final bool keepsTheCard;
@@ -151,7 +151,7 @@ class CardFieldsController extends ChangeNotifier {
 
   /// Charges the card in the box.
   ///
-  /// Does nothing while a charge is already running: PayLink refuses the second one with
+  /// Does nothing while a charge is already running: GetPayIn refuses the second one with
   /// `in_progress` anyway, and a payer who taps twice should not be told their payment
   /// failed.
   Future<void> pay({BillingDetails? billing}) async {
@@ -474,8 +474,20 @@ class CardFieldsController extends ChangeNotifier {
       return;
     }
 
+    if (event is FieldsReady && !_pageIsCurrent(event.pageVersion)) {
+      _reportOutdatedPage();
+
+      return;
+    }
+
     if (_answersNoCharge(event)) {
       _refuse(event, 'it answers no charge this box is waiting for');
+
+      return;
+    }
+
+    if (event is FieldsPayment && event.pending == null) {
+      _reportUnreadableAnswer();
 
       return;
     }
@@ -504,6 +516,9 @@ class CardFieldsController extends ChangeNotifier {
   /// charged. Its first message comes before the payer can pay, which is when this is
   /// caught: a message without a key before the box is ready is that page, and nothing has
   /// been charged yet. Once the box is ready, a message without the key is only refused.
+  ///
+  /// A page that posts its key but states no version, or a lower one, on `ready` is caught
+  /// the same way, before the box is ready: it predates a message this package relies on.
   void _reportOutdatedPage() {
     if (_outdatedReported) {
       return;
@@ -513,10 +528,20 @@ class CardFieldsController extends ChangeNotifier {
     _failHere(
       const FieldsError(
         failure: FieldsFailure.pageOutdated,
-        message: 'The card fields page is older than this package. Host the '
-            'paylink-fields.html of the release the app depends on.',
+        message: outdatedPageMessage,
       ),
     );
+  }
+
+  /// Fails the box when a charge it sent was answered by a page that cannot say whether the
+  /// bank answered.
+  ///
+  /// Such an answer reads as a decline when the payment may still go through, so it is not
+  /// passed on as one. The charge was sent, so the box marks it as started first, and the
+  /// sheet settles the failure as unconfirmed rather than as nothing charged.
+  void _reportUnreadableAnswer() {
+    _apply(_snapshot.copyWith(chargeStarted: true));
+    _reportOutdatedPage();
   }
 
   /// Replaces what the box knows, and tells its listeners only when something moved.
@@ -558,3 +583,7 @@ class CardFieldsController extends ChangeNotifier {
     onFailure?.call(error);
   }
 }
+
+/// Whether a page that stated [version] on `ready` speaks the protocol this package does.
+bool _pageIsCurrent(int? version) =>
+    version != null && version >= fieldsPageVersion;

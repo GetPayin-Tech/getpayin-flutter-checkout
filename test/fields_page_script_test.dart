@@ -129,7 +129,7 @@ $reportAddress''',
     });
 
     /*
-     * A wallet payment can get the issuer's 3-D Secure check, which PayLink's SDK draws over
+     * A wallet payment can get the issuer's 3-D Secure check, which GetPayIn's SDK draws over
      * the whole page. The wallet row is a button's height, so the page says on its address
      * when the check is up and when it has gone, and the host makes room for it.
      */
@@ -184,7 +184,7 @@ sdk.handlers.walletready({ paymentTypes: ['GOOGLEPAY'] });
           hash: walletHash,
         );
 
-        expect(addressAfter(posted), walletHash);
+        expect(addressAfter(posted), 'paylink-page-2');
       });
     });
 
@@ -192,6 +192,203 @@ sdk.handlers.walletready({ paymentTypes: ['GOOGLEPAY'] });
       final posted = await runFieldsPage('await tick();\n$reportAddress');
 
       expect(addressAfter(posted), '');
+    });
+  });
+
+  /*
+   * The wallet page has no channel, so everything it tells the host is written on its own
+   * address. These read every mark in order, because the last one alone cannot tell a mark
+   * that is written from one that is overwritten at once.
+   */
+  group('the wallet page, run', skip: skipWithoutNode, () {
+    const walletHash =
+        '#t=tok&s=https%3A%2F%2Fpay.example.com%2Fsdk%2Fpaylink-fields-v1.js'
+        '&w=APPLEPAY';
+    const started = 'await tick();\nawait tick();\nawait tick();\n';
+
+    Future<Map<String, Object?>> run(String scenario, {String? hash}) async {
+      final posted = await runFieldsPage(
+        '$started$scenario\nreportRun();',
+        hash: hash ?? walletHash,
+      );
+
+      return posted.singleWhere((message) => message['type'] == 'run');
+    }
+
+    List<Object?> marksAfterVersion(Map<String, Object?> report) =>
+        (report['marks']! as List<Object?>).skip(1).toList();
+
+    test('states its version as soon as it has read its token', () async {
+      final report = await run('');
+
+      expect((report['marks']! as List<Object?>).first, 'paylink-page-2');
+    });
+
+    test('states no version when it was started with no token', () async {
+      final report = await run('', hash: '#w=APPLEPAY');
+
+      expect(report['marks'], isEmpty);
+    });
+
+    test('states its version before it says it cannot show the wallet',
+        () async {
+      final report = await run('',
+          hash: '#t=tok&w=APPLEPAY&s=https%3A%2F%2Fevil.example%2Fsdk.js');
+
+      expect(report['marks'],
+          <String>['paylink-page-2', 'paylink-wallet-unavailable']);
+    });
+
+    test(
+        'says a 409 the bank has not answered is held, not that the wallet '
+        'is gone', () async {
+      final report = await run(
+          "sdk.handlers.error({ code: 'payment_pending', message: 'Held.' });");
+
+      expect(marksAfterVersion(report), <String>['paylink-pending']);
+    });
+
+    test('says card payments paused is paused, not that the wallet is gone',
+        () async {
+      final report = await run(
+          "sdk.handlers.error({ code: 'card_acceptance_paused', message: 'Paused.' });");
+
+      expect(marksAfterVersion(report), <String>['paylink-paused']);
+    });
+
+    test('says card payments paused is paused even once the button is up',
+        () async {
+      final report = await run(
+        "sdk.handlers.walletready({ paymentTypes: ['APPLEPAY'] });\n"
+        "sdk.handlers.error({ code: 'card_acceptance_paused' });",
+      );
+
+      expect(marksAfterVersion(report), <String>['paylink-paused']);
+    });
+
+    test('ends a check that was up when card payments turned out paused',
+        () async {
+      final report = await run(
+        "sdk.handlers.authenticating({ stage: 'challenge' });\n"
+        "sdk.handlers.error({ code: 'card_acceptance_paused' });",
+      );
+
+      expect(marksAfterVersion(report),
+          <String>['paylink-challenge', 'paylink-paused']);
+    });
+
+    test(
+        'says any other failure before the button is up is a wallet that '
+        'cannot be shown', () async {
+      final report = await run("sdk.handlers.error({ code: 'expired' });");
+
+      expect(marksAfterVersion(report), <String>['paylink-wallet-unavailable']);
+    });
+
+    test('keeps the button once it is up, whatever one attempt fails with',
+        () async {
+      final report = await run(
+        "sdk.handlers.walletready({ paymentTypes: ['APPLEPAY'] });\n"
+        "sdk.handlers.error({ code: 'expired' });",
+      );
+
+      expect(marksAfterVersion(report), isEmpty);
+    });
+
+    test(
+        'says a held wallet charge is held, rather than going to the return '
+        'link', () async {
+      final report = await run(
+        "sdk.handlers.success({ pending: true, returnUrl: 'myapp://payment-return?success=0' });",
+      );
+
+      expect(marksAfterVersion(report), <String>['paylink-pending']);
+      expect(report['navigations'], isEmpty);
+    });
+
+    test('goes to the return link when a wallet charge is answered', () async {
+      final report = await run(
+        "sdk.handlers.success({ returnUrl: 'myapp://payment-return?success=1&invoice_id=4512' });\n"
+        "sdk.handlers.declined({ returnUrl: 'myapp://payment-return?success=0&invoice_id=4512' });",
+      );
+
+      expect(report['navigations'], <String>[
+        'myapp://payment-return?success=1&invoice_id=4512',
+        'myapp://payment-return?success=0&invoice_id=4512',
+      ]);
+    });
+
+    test('goes nowhere when a wallet charge is answered with no return link',
+        () async {
+      final report = await run(
+        'sdk.handlers.success({});\nsdk.handlers.declined(undefined);',
+      );
+
+      expect(report['navigations'], isEmpty);
+      expect(marksAfterVersion(report), isEmpty);
+    });
+  });
+
+  group('the card page, run', skip: skipWithoutNode, () {
+    test('states its version, and its key, on ready', () async {
+      final posted = await runFieldsPage(started);
+
+      expect(
+        posted.singleWhere((message) => message['type'] == 'ready'),
+        <String, Object?>{
+          'type': 'ready',
+          'pageVersion': 2,
+          'amountMinor': 9742,
+          'currency': 'USD',
+          'pageKey': 'key',
+        },
+      );
+    });
+
+    test('says on every payment whether the bank answered, false included',
+        () async {
+      final held = await runFieldsPage('''
+$started
+host.pay({ attempt: 'a1' });
+await tick();
+sdk.pays[0].resolve({ success: false, pending: true });
+await tick();
+''');
+      final declined = await runFieldsPage('''
+$started
+host.pay({ attempt: 'a1' });
+await tick();
+sdk.pays[0].resolve({ success: false });
+await tick();
+''');
+
+      final heldPayment =
+          held.singleWhere((message) => message['type'] == 'payment');
+      final declinedPayment =
+          declined.singleWhere((message) => message['type'] == 'payment');
+
+      expect(heldPayment['pending'], isTrue);
+      expect(heldPayment['attempt'], 'a1');
+      expect(declinedPayment['pending'], isFalse);
+    });
+
+    test('answers a charge that threw with the code the charge was sent with',
+        () async {
+      final posted = await runFieldsPage('''
+$started
+host.pay({ attempt: 'a7' });
+await tick();
+var held = new Error('Held.');
+held.code = 'payment_pending';
+sdk.pays[0].reject(held);
+await tick();
+reportRun();
+''');
+      final error = errors(posted).single;
+
+      expect(error['code'], 'payment_pending');
+      expect(error['attempt'], 'a7');
+      expect(posted.last['marks'], isEmpty);
     });
   });
 

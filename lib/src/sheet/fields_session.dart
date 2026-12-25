@@ -2,10 +2,10 @@ import '../core/url.dart';
 
 /// Why hosted card fields could not take this payment.
 ///
-/// Straight from PayLink's hosted-fields contract. The [fatal] ones are where the fields
-/// cannot run at all, and all of them but [alreadyPaid] send the payer to `checkout_url`
-/// ([sendsPayerToHostedCheckout]); everything else is about one attempt and the payer can
-/// try again on the same form.
+/// Straight from GetPayIn's hosted-fields contract. The [fatal] ones are where the fields
+/// cannot run at all, and all of them but [alreadyPaid], [paymentPending] and
+/// [cardAcceptancePaused] send the payer to `checkout_url` ([sendsPayerToHostedCheckout]);
+/// everything else is about one attempt and the payer can try again on the same form.
 enum FieldsFailure {
   /// Hosted fields are off for this company, or the gateway refused a capture context.
   fieldsUnavailable('fields_unavailable', fatal: true),
@@ -31,7 +31,7 @@ enum FieldsFailure {
   /// The payment the client token names is gone, or was never there.
   paymentNotFound('payment_not_found', fatal: true),
 
-  /// PayLink says the invoice is already paid.
+  /// GetPayIn says the invoice is already paid.
   ///
   /// Sent at every step of the fields, the first one included, so it can be the payer's
   /// own payment from a minute ago in another tab. It is the one fatal failure that does
@@ -51,7 +51,7 @@ enum FieldsFailure {
 
   /// The card fields page you host is older than this package.
   ///
-  /// Not one of PayLink's codes: the box reports it when the page's first message carries
+  /// Not one of GetPayIn's codes: the box reports it when the page's first message carries
   /// no key, because such a page would charge the card and then post an answer the box has
   /// to refuse. It is caught before the payer can pay. Host the `doc/paylink-fields.html`
   /// of the release you depend on.
@@ -84,12 +84,30 @@ enum FieldsFailure {
   /// A charge for this payment is already running.
   inProgress('in_progress'),
 
+  /// The bank has not answered an earlier charge on this payment, so it may still go through.
+  ///
+  /// A 409 that also says `pending: true`. Never retried and never handed to the hosted
+  /// checkout, which would be a second way to pay the same order: the sheet reports
+  /// `payment_pending` and the app waits for the `invoice.paid` webhook.
+  paymentPending('payment_pending', fatal: true),
+
+  /// The attempt was refused before 3-D Secure began, and the card was not charged.
+  ///
+  /// About one attempt: the payer can try another card on the same mounted fields.
+  paymentRefused('payment_refused'),
+
+  /// Card payments are paused for this merchant (a 423), so nothing was charged.
+  ///
+  /// The hosted checkout is paused too, so the sheet stops and says so rather than handing
+  /// the payer to it.
+  cardAcceptancePaused('card_acceptance_paused', fatal: true),
+
   /// Something this package does not recognise, treated as fatal.
   unknown('unknown', fatal: true);
 
   const FieldsFailure(this.wireName, {this.fatal = false});
 
-  /// The `code` PayLink reports.
+  /// The `code` GetPayIn reports.
   final String wireName;
 
   /// Whether the fields cannot run at all for this payment.
@@ -98,8 +116,14 @@ enum FieldsFailure {
   /// True when the only way left to take this payment is the hosted checkout.
   ///
   /// Never for [alreadyPaid]: a paid invoice has nothing left to take, and sending the
-  /// payer to pay it again is how one order is paid for twice.
-  bool get sendsPayerToHostedCheckout => fatal && this != alreadyPaid;
+  /// payer to pay it again is how one order is paid for twice. Never for [paymentPending]
+  /// either, for the same reason: the payment may still go through. And never for
+  /// [cardAcceptancePaused], because the hosted checkout is paused too.
+  bool get sendsPayerToHostedCheckout =>
+      fatal &&
+      this != alreadyPaid &&
+      this != paymentPending &&
+      this != cardAcceptancePaused;
 
   /// The failure [code] names, or [unknown] when it names none of them.
   ///
@@ -182,7 +206,7 @@ class PayLinkFieldsSession {
   /// Authorises the fields calls. Carried as a bearer token, never in a URL.
   final String clientToken;
 
-  /// Where PayLink serves the fields SDK the page loads.
+  /// Where GetPayIn serves the fields SDK the page loads.
   final String sdkUrl;
 
   /// The origin registered on the integration, which the fields page must be served from.
@@ -200,13 +224,13 @@ class PayLinkFieldsSession {
   /// The card save this payment was opened with, when it was opened with one.
   ///
   /// `/init` answers with one for a payment asked for with `tokenize`, and with nothing for
-  /// an ordinary sale. It is PayLink's own reference for the save and there is nothing to do
+  /// an ordinary sale. It is GetPayIn's own reference for the save and there is nothing to do
   /// with it here; the sheet reads it to know what this payment was for.
   final String? tokenizationId;
 
   /// True when this payment was opened to keep the payer's card as well as charge it.
   ///
-  /// The save needs the payer's agreement on PayLink's own row, which the sheet draws when
+  /// The save needs the payer's agreement on GetPayIn's own row, which the sheet draws when
   /// it is configured with `keepTheCard`. A payment opened for a save and taken without
   /// that row is paid and keeps no card, so the sheet says so rather than letting it pass
   /// for a save.

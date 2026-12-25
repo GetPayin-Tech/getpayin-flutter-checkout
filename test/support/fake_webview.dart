@@ -1,6 +1,8 @@
 import 'dart:convert';
 
 import 'package:flutter/widgets.dart';
+import 'package:getpayin_checkout/src/sheet/fields_page.dart'
+    show fieldsPageVersion;
 import 'package:webview_flutter_platform_interface/webview_flutter_platform_interface.dart';
 
 /// A web view platform that draws nothing and lets a test drive the pages it creates.
@@ -120,12 +122,42 @@ class FakeWebViewController extends PlatformWebViewController {
   /// That page posts only once the host has started it, and puts on every message the key
   /// the host handed it then. A page the host has not started yet is started first, as a
   /// real web view would have when it finished loading.
-  void post(String message) {
+  ///
+  /// The page is the current one: it states its version on `ready` and whether the bank
+  /// answered on every `payment`, as the page this package ships does, unless the message
+  /// already says so or [asCurrentPage] is false, which is how an older page is posted.
+  void post(String message, {bool asCurrentPage = true}) {
     if (_pageKey() == null && navigation?.onPageFinished != null) {
       finishLoading();
     }
 
-    postAsFrame(_withPageKey(message));
+    final keyed = _withPageKey(message);
+
+    postAsFrame(asCurrentPage ? _withCurrentPageFields(keyed) : keyed);
+  }
+
+  /// [message] with the fields every message of the current page carries, unless it has them.
+  String _withCurrentPageFields(String message) {
+    final Object? decoded;
+
+    try {
+      decoded = jsonDecode(message);
+    } catch (_) {
+      return message;
+    }
+
+    if (decoded is! Map<String, Object?>) {
+      return message;
+    }
+
+    return switch (decoded['type']) {
+      'ready' when !decoded.containsKey('pageVersion') => jsonEncode(
+          <String, Object?>{...decoded, 'pageVersion': fieldsPageVersion},
+        ),
+      'payment' when !decoded.containsKey('pending') =>
+        jsonEncode(<String, Object?>{...decoded, 'pending': false}),
+      _ => message,
+    };
   }
 
   /// Posts a message the way anything else on the page would: a frame inside it, or a page
