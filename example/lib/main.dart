@@ -360,6 +360,10 @@ class _CheckoutPageState extends State<CheckoutPage> {
   /// A refusal from the server is a decline the payer can try another card after. A server
   /// error is not: it can arrive after the charge went out, from a server that charged the
   /// card and then failed, so it is reported as a payment nobody can confirm.
+  ///
+  /// The `public_base` it sends is where the issuer can send the payer back to. It is the
+  /// tunnel's own host, not this server's LAN address: a bank's page is HTTPS and a browser
+  /// will not carry its answer down to plain HTTP.
   Future<CheckoutResult> _chargeSaved(SavedCard card) async {
     _say('charging saved card ${card.last4}');
 
@@ -371,9 +375,6 @@ class _CheckoutPageState extends State<CheckoutPage> {
         'amount': _amount.text.trim(),
         'currency': _currency,
         'title': _title.text.trim(),
-        // Where the issuer can send the payer back to. Its own host, not this server's LAN
-        // address: a bank's page is HTTPS and a browser will not carry its answer down to
-        // plain HTTP.
         'public_base': _publicBase,
       }),
     );
@@ -464,6 +465,9 @@ class _CheckoutPageState extends State<CheckoutPage> {
   }
 
   /// Asks the dev server for a payment and takes it, on whichever surface is asked for.
+  ///
+  /// The saved cards are asked for each time, not once: a card kept on the last payment
+  /// reaches the server by webhook, after that payment's sheet has closed.
   Future<void> _pay() async {
     setState(() {
       _busy = true;
@@ -508,8 +512,6 @@ class _CheckoutPageState extends State<CheckoutPage> {
       _say('surface: ${onTheSheet ? 'payment sheet' : 'hosted checkout'}');
 
       if (onTheSheet) {
-        // Asked each time, not once: a card kept on the last payment reaches the server by
-        // webhook, after that payment's sheet has closed.
         await _loadCards();
       }
 

@@ -4,6 +4,8 @@ import 'package:getpayin_checkout_example/main.dart';
 import 'package:getpayin_checkout_example/store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+/// No test server answers in the test, so the list settles on what it last had: none. A page
+/// that never asked stays on its loading rows and never gets that far.
 void main() {
   testWidgets('asks for the saved cards as it starts, not only after a payment',
       (tester) async {
@@ -14,8 +16,6 @@ void main() {
 
     await tester.pumpWidget(ExampleApp(store: await DemoStore.open()));
 
-    // No test server answers here, so the list settles on what it last had: none. A page
-    // that never asked stays on its loading rows and never gets this far.
     await tester.pump(const Duration(seconds: 11));
 
     expect(find.text('Vaulted cards'), findsOneWidget);

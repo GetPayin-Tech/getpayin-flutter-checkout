@@ -46,8 +46,7 @@ CONFIG = Path.home() / ".config" / "getpayin" / "dev.env"
 # taken from the path, and a request for anything else is a 404.
 APPLE_PAY_ASSOCIATION = "apple-developer-merchantid-domain-association"
 
-# The API sits behind an edge that answers 1010 to a default urllib signature, so the
-# harness names itself like anything else that speaks HTTP.
+# GetPayIn refuses urllib's default User-Agent, so the request names itself with `USER_AGENT`.
 USER_AGENT = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
     "Chrome/131.0 Safari/537.36"
@@ -127,9 +126,6 @@ def create_payment(
     `tokenization_consent_text` is required with mode "fields": on the integrator's own form
     there is no consent box of GetPayIn's, so the wording shown is what gets stored and relied
     on in a dispute. Like `tokenize`, it is outside the signature.
-
-    The API sits behind an edge that answers 1010 to a default urllib signature, so the
-    request names itself with `USER_AGENT`.
     """
     payload: "OrderedDict[str, str]" = OrderedDict(
         (
