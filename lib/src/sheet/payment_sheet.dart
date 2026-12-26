@@ -1014,10 +1014,21 @@ class _GetPayInPaymentSheetState extends State<GetPayInPaymentSheet> {
   /// Anything else is a claim of payment, and settles the way every other one does. A charge
   /// on a token makes its own invoice, so it is not held to
   /// [PaymentSheetConfiguration.expectedInvoiceId].
-  CheckoutResult _asSavedCardAnswer(CheckoutResult result) =>
-      result.status == CheckoutStatus.cancelled
-          ? _unconfirmed
-          : settlePaidClaim(result);
+  ///
+  /// An answer carrying [CheckoutResultCode.paymentPending] is held whatever invoice status
+  /// it came with, so it skips that check: `settlePaidClaim` would replace the code with an
+  /// unexpected invoice status and lose the warning not to pay again.
+  CheckoutResult _asSavedCardAnswer(CheckoutResult result) {
+    if (result.status == CheckoutStatus.cancelled) {
+      return _unconfirmed;
+    }
+
+    if (result.code == CheckoutResultCode.paymentPending) {
+      return result;
+    }
+
+    return settlePaidClaim(result);
+  }
 
   /// Takes what the wallet answered, and offers it again if the payer can try once more.
   ///

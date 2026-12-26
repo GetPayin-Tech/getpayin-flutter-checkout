@@ -298,6 +298,30 @@ void main() {
       expect(result.status, CheckoutStatus.notPaid);
       expect(result.code, CheckoutResultCode.paymentPending);
     });
+
+    testWidgets('stays held when the answer also carries an unpaid invoice',
+        (tester) async {
+      final pending = await openSheet(
+        tester,
+        configuration(
+          savedCards: const <SavedCard>[SavedCard(id: 'pm_1', last4: '7492')],
+          chargeSavedCard: (_) async => const CheckoutResult(
+            status: CheckoutStatus.paid,
+            code: CheckoutResultCode.paymentPending,
+            invoiceStatus: 'PENDING',
+          ),
+        ),
+      );
+
+      await tester.tap(find.text(r'Pay $97.42'));
+      await pumpFrames(tester);
+
+      final result = await pending;
+
+      expect(result.status, CheckoutStatus.notPaid);
+      expect(result.code, CheckoutResultCode.paymentPending);
+      expect(result.message, const PaymentSheetStrings().paymentPending);
+    });
   });
 
   group('card payments paused for the merchant', () {
