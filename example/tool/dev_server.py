@@ -322,10 +322,17 @@ def charge_card(asked: dict, config: dict[str, str]) -> tuple[int, dict]:
     issuer's, both HTTPS, and a browser will not carry their answers down to plain HTTP.
     The charge still goes out, unauthenticated, which is what a harness with no tunnel can
     offer and is said out loud because nothing else marks the difference.
+
+    A server error can follow a charge. Handed on with a 200 it would read as a decline the
+    payer can try again after; raised, it reaches the app as a 502, which it reports as
+    unconfirmed.
+
+    The invoice id is printed so the invoice can be looked up with GetPayIn.
     """
     card_token = str(asked.get("card_token", "")).strip()
     public_base = str(asked.get("public_base", "")).strip().rstrip("/")
     reference = secrets.token_hex(8)
+    state = secrets.token_urlsafe(16)
 
     # `reference`, not `reference_number`: /tokens/charge calls this field one thing and
     # /tokens/authentication/setup calls it the other. The signature covers the fields the
@@ -380,7 +387,7 @@ def charge_card(asked: dict, config: dict[str, str]) -> tuple[int, dict]:
         # the signature covers every field sent: against a GetPayIn that does not validate
         # this one, it is dropped before GetPayIn signs and every charge comes back 422
         # "Invalid signature". Opt in with GETPAYIN_REQUEST_3DS_CHALLENGE=1 once the
-        # backend that reads it is deployed.
+        # GetPayIn you use accepts `authentication_challenge`.
         #
         # What it buys: without it the enrollment states no preference, CyberSource
         # defaults to "01", and the issuer takes the cheap answer -- a frictionless pass,
@@ -391,6 +398,7 @@ def charge_card(asked: dict, config: dict[str, str]) -> tuple[int, dict]:
         authentication["authentication_reference_id"] = setup["data"]["reference_id"]
 
         PENDING[reference] = {
+            "state": state,
             "card_token": card_token,
             "charge": charge,
             "authentication": authentication,
@@ -404,21 +412,14 @@ def charge_card(asked: dict, config: dict[str, str]) -> tuple[int, dict]:
             "success": False,
             "status": "requires_authentication",
             "challenge_url": f"{public_base}/3ds/{reference}",
-            "return_state": reference,
+            "return_state": state,
         }
 
     status, answer = call_tokens("tokens/charge", charge, config)
 
-    # A server error can follow a charge. Handed on with a 200 it would read as a decline
-    # the payer can try again after; raised, it reaches the app as a 502, which it reports
-    # as unconfirmed.
     if status >= 500:
         raise RuntimeError(f"GetPayIn answered {status}: the card may have been charged")
 
-    # The invoice is the only handle on what the issuer decided. GetPayIn answers a settled
-    # charge with no authentication fields at all, so whether this was a frictionless pass
-    # or no authentication is a question for `payment_attempts.eci_raw` on the GetPayIn side
-    # -- and that needs the invoice id this prints.
     sys.stderr.write(
         f"charge {status} invoice={data_of(answer).get('invoice_id')} "
         f"asked_the_issuer=False\n"
@@ -443,12 +444,13 @@ def run_pending_charge(reference: str, device: dict[str, str]) -> tuple[str, str
 
     if pending is None or "charge" not in pending:
         return "link", unconfirmed_link(
-            "This server is not waiting on that charge", None, DEFAULT_RETURN_URL, reference
+            "This server is not waiting on that charge", None, DEFAULT_RETURN_URL
         )
 
     charge = OrderedDict(pending["charge"])
     config = pending["config"]
     return_url = pending["return_url"]
+    state = pending.get("state")
 
     for field, value in device.items():
         if value:
@@ -463,7 +465,7 @@ def run_pending_charge(reference: str, device: dict[str, str]) -> tuple[str, str
             "GetPayIn did not answer: the card may have been charged",
             None,
             return_url,
-            reference,
+            state,
         )
 
     if status >= 500:
@@ -471,7 +473,7 @@ def run_pending_charge(reference: str, device: dict[str, str]) -> tuple[str, str
             f"GetPayIn answered {status}: the card may have been charged",
             None,
             return_url,
-            reference,
+            state,
         )
 
     data = answer.get("data", {})
@@ -483,10 +485,11 @@ def run_pending_charge(reference: str, device: dict[str, str]) -> tuple[str, str
 
     if status != 202:
         return "link", completion_link(
-            status, answer, data.get("invoice_id"), return_url, reference
+            status, answer, data.get("invoice_id"), return_url, state
         )
 
     PENDING[reference] = {
+        "state": state,
         "card_token": data.get("card_token") or pending["card_token"],
         "invoice_id": data.get("invoice_id"),
         "step_up_url": data.get("step_up_url"),
@@ -609,10 +612,11 @@ def finish_authentication(reference: str) -> str:
 
     if pending is None:
         return unconfirmed_link(
-            "This server is not waiting on that challenge", None, DEFAULT_RETURN_URL, reference
+            "This server is not waiting on that challenge", None, DEFAULT_RETURN_URL
         )
 
     return_url = pending.get("return_url") or DEFAULT_RETURN_URL
+    state = pending.get("state")
 
     try:
         status, answer = call_tokens(
@@ -631,11 +635,11 @@ def finish_authentication(reference: str) -> str:
             "GetPayIn did not answer: the card may have been charged",
             pending["invoice_id"],
             return_url,
-            reference,
+            state,
         )
     else:
         link = completion_link(
-            status, answer, pending["invoice_id"], return_url, reference
+            status, answer, pending["invoice_id"], return_url, state
         )
 
     FINISHED[reference] = link
@@ -658,9 +662,11 @@ def completion_link(
     a server error, an answer that names no invoice -- can follow the charge, so it gets a
     link that says nothing about the outcome.
 
-    `state` is the challenge's reference, which the app was given with the challenge URL
-    and passes as `expectedReturnState`: a link that does not carry it is not this
-    challenge's answer. It goes on every link built here, whatever the outcome.
+    `state` is the `return_state` the app was given with the challenge URL and passes as
+    `expectedReturnState`: a link that does not carry it is not this challenge's answer. It
+    is a value of its own, not the challenge's reference, which also sits in the challenge
+    URL and in what GetPayIn was sent. It goes on every link built here, whatever the outcome.
+    `invoice_id` is left off when no invoice is known: a decline can come back with none.
     """
     body = answer if isinstance(answer, dict) else {}
     data = body.get("data") if isinstance(body.get("data"), dict) else {}
@@ -668,14 +674,14 @@ def completion_link(
     if status < 300 and body.get("success") is True and data.get("paid_status"):
         fields = {
             "success": "1",
-            "invoice_id": str(data.get("invoice_id") or invoice_id),
+            "invoice_id": data.get("invoice_id") or invoice_id,
             "invoice_status": str(data["paid_status"]),
             "message": "Charged the saved card.",
         }
     elif status == 422 and body.get("success") is False:
         fields = {
             "success": "0",
-            "invoice_id": str(invoice_id),
+            "invoice_id": invoice_id,
             "invoice_status": "UNPAID",
             "message": str(body.get("message") or "The bank did not approve it."),
         }
@@ -686,6 +692,9 @@ def completion_link(
             return_url,
             state,
         )
+
+    if fields["invoice_id"] is None:
+        del fields["invoice_id"]
 
     if state is not None:
         fields["state"] = state

@@ -151,8 +151,8 @@ issuer may still decline to challenge: it is a request, not a switch.
 
 It is opt-in because the signature covers every field sent. A GetPayIn that does not know
 this field drops it before signing, the two strings disagree, and **every token charge comes
-back `422 Invalid signature`** -- so turn it on only once the backend that reads it is
-deployed.
+back `422 Invalid signature`** -- so turn it on only once the GetPayIn you use accepts
+`authentication_challenge`.
 
 The challenge runs over the tunnel rather than this server's LAN address. A bank's page is
 HTTPS and posts its answer back to the return URL, and no browser will carry that answer
