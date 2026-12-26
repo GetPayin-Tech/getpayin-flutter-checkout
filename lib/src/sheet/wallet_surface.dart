@@ -114,7 +114,8 @@ class WalletSurface extends StatefulWidget {
   ///
   /// Nothing was charged, and the hosted checkout is paused too. End the sheet with
   /// `card_acceptance_paused` rather than leave the button up for a charge that is refused.
-  /// Never called after the page marked its charge.
+  /// Called after the page marked its charge too: the refusal comes before any charge is
+  /// made, so a paused answer still means nothing was charged.
   final VoidCallback? onPaused;
 
   /// Called once, when the page says it cannot show the wallet.
