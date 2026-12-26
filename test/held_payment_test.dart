@@ -438,6 +438,66 @@ void main() {
       expect((await pending).code, CheckoutResultCode.cardAcceptancePaused);
     });
 
+    testWidgets(
+        'still ends unconfirmed when a paused mark follows a charge mark from '
+        'a surface that had left', (tester) async {
+      final answer = Completer<CheckoutResult>();
+      final pending = await openSheet(
+        tester,
+        configuration(
+          savedCards: const <SavedCard>[SavedCard(id: 'pm_1', last4: '7492')],
+          chargeSavedCard: (_) => answer.future,
+        ),
+      );
+      CheckoutResult? settled;
+
+      unawaited(pending.then((result) => settled = result));
+
+      final wallet = walletSurface();
+
+      await tester.tap(find.text(r'Pay $97.42'));
+      await pumpFrames(tester);
+      wallet.changeUrl(page(walletChargingFragment));
+      await pumpFrames(tester);
+      wallet.changeUrl(page(walletPausedFragment));
+      await pumpFrames(tester);
+      answer.complete(const CheckoutResult(status: CheckoutStatus.notPaid));
+      await pumpFrames(tester);
+
+      expect(settled?.code, CheckoutResultCode.outcomeUnknown);
+    });
+
+    testWidgets('says nothing of a version once the surface has left',
+        (tester) async {
+      final calls = <String>[];
+      final controllerCount = webView.controllers.length;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: WalletSurface(
+            session: testFieldsSession(),
+            pageUrl: testFieldsPageUrl,
+            wallet: PaymentWallet.googlePay,
+            returnUrl: testReturnUrl,
+            onComplete: (_) {},
+            onCharging: () => calls.add('charging'),
+            onChargingAfterLeaving: () => calls.add('after leaving'),
+            onChargingUnversioned: () => calls.add('unversioned'),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      final wallet = webView.controllers[controllerCount];
+
+      await tester.pumpWidget(const MaterialApp(home: SizedBox()));
+      await tester.pump();
+      wallet.changeUrl(page(walletChargingFragment));
+      await tester.pump();
+
+      expect(calls, <String>['after leaving']);
+    });
+
     testWidgets('ends as paused after the charge mark of an opened wallet',
         (tester) async {
       final pending = await openSheet(tester, configuration());
@@ -794,12 +854,16 @@ void main() {
           await openSheet(tester, configuration(onHandover: handovers.add));
       final wallet = walletSurface();
 
+      CheckoutResult? settled;
+
+      unawaited(pending.then((result) => settled = result));
+
       await chargeInsideTheWait(tester, versionFirst: false);
       await wallet.navigate(declined);
       await tester.pump(walletVersionWait);
       await pumpFrames(tester);
 
-      expect((await pending).code, CheckoutResultCode.outcomeUnknown);
+      expect(settled?.code, CheckoutResultCode.outcomeUnknown);
       expect(handovers, isEmpty);
     });
 
@@ -821,12 +885,15 @@ void main() {
       declareHostAppSchemes(const <String>['myapp']);
 
       final pending = await openSheet(tester, configuration());
+      CheckoutResult? settled;
+
+      unawaited(pending.then((result) => settled = result));
 
       await chargeInsideTheWait(tester, versionFirst: false);
       await walletSurface().navigate(paid);
       await pumpFrames(tester);
 
-      expect((await pending).status, CheckoutStatus.paid);
+      expect(settled?.status, CheckoutStatus.paid);
     });
   });
 
