@@ -26,9 +26,8 @@ The link's signature no longer matches what was signed.
 
 1. **You passed `checkoutUrl` through a route parameter.** A router decodes it a second
    time. Keep it in memory and hand it straight to `open()`.
-2. **The order title contains unusual characters.** Characters such as `(`, `)` and `'` in
-   `order_title` can break the signature. Keep titles to letters, numbers and spaces, and
-   check with GetPayIn support whether the backend fix for this has shipped.
+2. **The order title contains unusual characters.** Keep `order_title` to letters, numbers
+   and spaces.
 
 ## The wallet slot is empty on the payment sheet
 

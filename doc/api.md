@@ -272,7 +272,7 @@ says how they fit together.
 | `FieldsError.attempt`            | The same code on a failure; while a charge runs, the box takes only a failure that carries it.                               |
 | `payCommand({..., attempt})`     | The script that charges the card, carrying that code.                                                                        |
 | `FieldsFailure`                  | Why the fields could not take the payment. `sendsPayerToHostedCheckout` says which ones hand the payer over.                 |
-| `WalletSurface`                  | The wallet button. Its seven optional callbacks are listed below the table.                                                  |
+| `WalletSurface`                  | The wallet button. Its eight optional callbacks are listed below the table.                                                  |
 | `PayLinkFieldsSession`           | The payment, as `/init` described it.                                                                                        |
 
 A `FieldsEvent` is one of `FieldsReady`, `FieldsChanged`, `FieldsAuthenticating`,
