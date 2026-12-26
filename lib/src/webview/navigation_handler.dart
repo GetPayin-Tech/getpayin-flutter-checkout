@@ -101,7 +101,9 @@ class CheckoutNavigationHandler {
               expectedReturnState: expectedReturnState)) {
         if (kDebugMode) {
           debugPrint(
-            'GetPayIn: passed over a return link that names another invoice, or none',
+            returnStateMatches(request.url, expectedReturnState)
+                ? 'GetPayIn: passed over a return link that names another invoice, or none'
+                : 'GetPayIn: passed over a return link that does not carry the expected state',
           );
         }
 

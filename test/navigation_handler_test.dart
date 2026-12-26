@@ -6,11 +6,15 @@ import 'support/fixtures.dart';
 
 /// A handler with its two callbacks recorded, and the two ways a page can navigate.
 class _Harness {
-  _Harness(
-      {Object? expectedInvoiceId, List<String> ownSchemes = const <String>[]}) {
+  _Harness({
+    Object? expectedInvoiceId,
+    String? expectedReturnState,
+    List<String> ownSchemes = const <String>[],
+  }) {
     handler = CheckoutNavigationHandler(
       returnUrl: testReturnUrl,
       expectedInvoiceId: expectedInvoiceId,
+      expectedReturnState: expectedReturnState,
       ownSchemes: ownSchemes,
       onComplete: results.add,
       onExternal: external.add,
@@ -147,6 +151,41 @@ void main() {
       harness.navigate(returnLink('success=0'));
 
       expect(printed, contains(contains('second return link')));
+    });
+
+    test(
+        'names the state, not the invoice, when the state is why it passed over',
+        () {
+      final printed = <String>[];
+      final original = debugPrint;
+
+      debugPrint =
+          (String? message, {int? wrapWidth}) => printed.add(message ?? '');
+      addTearDown(() => debugPrint = original);
+
+      final harness =
+          _Harness(expectedInvoiceId: 4512, expectedReturnState: 'k3-9_Zq');
+
+      harness.navigate(returnLink('success=1&invoice_id=4512'));
+
+      expect(harness.passedOver, 1);
+      expect(printed, contains(contains('expected state')));
+      expect(printed.join(), isNot(contains('another invoice')));
+    });
+
+    test('names the invoice when the invoice is why it passed over', () {
+      final printed = <String>[];
+      final original = debugPrint;
+
+      debugPrint =
+          (String? message, {int? wrapWidth}) => printed.add(message ?? '');
+      addTearDown(() => debugPrint = original);
+
+      final harness = _Harness(expectedInvoiceId: 4512);
+
+      harness.navigate(returnLink('success=1&invoice_id=9'));
+
+      expect(printed, contains(contains('another invoice')));
     });
 
     test("refuses another of the app's own schemes", () {
