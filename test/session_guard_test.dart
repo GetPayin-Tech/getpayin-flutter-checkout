@@ -156,6 +156,81 @@ void main() {
       await next;
     });
 
+    test('stays busy while the lent checkout is open after the sheet ended',
+        () async {
+      final guard = SessionGuard();
+      final sheet = Completer<void>();
+      final challenge = Completer<String>();
+      final started = Completer<void>();
+      final open = guard.run(() => sheet.future);
+      final charge = guard.lend(
+        () => guard.run(() {
+          started.complete();
+
+          return challenge.future;
+        }),
+      );
+
+      await started.future;
+      sheet.complete();
+      await open;
+
+      expect(guard.busy, isTrue);
+      challenge.complete('challenge');
+      expect(await charge, 'challenge');
+      expect(guard.busy, isFalse);
+    });
+
+    test(
+        'refuses a new checkout while the lent one is open after the sheet '
+        'ended', () async {
+      final guard = SessionGuard();
+      final sheet = Completer<void>();
+      final challenge = Completer<String>();
+      final started = Completer<void>();
+      final open = guard.run(() => sheet.future);
+      final charge = guard.lend(
+        () => guard.run(() {
+          started.complete();
+
+          return challenge.future;
+        }),
+      );
+
+      await started.future;
+      sheet.complete();
+      await open;
+
+      await expectLater(
+        guard.run(() async => 'second'),
+        throwsA(isA<GetPayInSessionBusyError>()),
+      );
+
+      challenge.complete('challenge');
+      await charge;
+      expect(await guard.run(() async => 'after'), 'after');
+    });
+
+    test('treats a checkout started after the sheet ended as an ordinary one',
+        () async {
+      final guard = SessionGuard();
+      final sheet = Completer<void>();
+      final server = Completer<void>();
+      final open = guard.run(() => sheet.future);
+      final charge = guard.lend(() async {
+        await server.future;
+
+        return guard.run(() async => 'late');
+      });
+
+      sheet.complete();
+      await open;
+      server.complete();
+
+      expect(await charge, 'late');
+      expect(guard.busy, isFalse);
+    });
+
     test('lends nothing to another guard', () async {
       final mine = SessionGuard();
       final theirs = SessionGuard();
