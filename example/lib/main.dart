@@ -122,7 +122,7 @@ const Color canvas = Color(0xFFF1F5F4);
 
 /// The wording a payer agrees to before their card is kept.
 ///
-/// One constant, shown to the payer and sent to PayLink as `tokenization_consent_text`, so
+/// One constant, shown to the payer and sent to GetPayIn as `tokenization_consent_text`, so
 /// the words stored against the card are the words that were on screen. Two copies of this
 /// is how an integrator ends up unable to evidence what was actually agreed to.
 const String cardSaveConsent = 'Save my card for future payments.';
@@ -263,7 +263,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
     );
   }
 
-  /// The network PayLink named, as the sheet's own enum.
+  /// The network GetPayIn named, as the sheet's own enum.
   CardBrand _brandFrom(String named) {
     final wanted = named.toLowerCase();
 
@@ -395,7 +395,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
           challenge,
           OpenCheckoutOptions(
             returnUrl: returnUrl,
-            expectedInvoiceId: body['invoice_id'],
+            expectedReturnState: body['return_state'] as String?,
             title: _title.text.trim(),
           ),
         ),
@@ -601,7 +601,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
 
   /// Why this payment went to the hosted checkout rather than onto the sheet.
   ///
-  /// Not a failure, and not shown as one: every branch below is a payment PayLink is willing
+  /// Not a failure, and not shown as one: every branch below is a payment GetPayIn is willing
   /// to take somewhere else, and the payer takes it there. Saying "it would not open" over a
   /// payment that went through is the harness lying about its own result.
   String _whySheetIsNotShowing(
@@ -1418,7 +1418,7 @@ class _Segmented extends StatelessWidget {
 
 /// The tick a payer gives before their card is kept, in the words they are given.
 ///
-/// On the order screen rather than on the payment sheet, because PayLink is told the payer
+/// On the order screen rather than on the payment sheet, because GetPayIn is told the payer
 /// agreed when the payment is created -- and a tick collected after that would be asserting
 /// something that had already been asserted.
 class _Consent extends StatelessWidget {

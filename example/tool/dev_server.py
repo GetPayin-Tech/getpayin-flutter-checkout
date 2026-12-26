@@ -141,7 +141,7 @@ def create_payment(
         payload["tokenize"] = True
 
     # Required with mode "fields": on the integrator's own form there is no consent box of
-    # PayLink's, so the wording shown is what gets stored and relied on in a dispute. Like
+    # GetPayIn's, so the wording shown is what gets stored and relied on in a dispute. Like
     # `tokenize`, it is outside the signature.
     if consent_text:
         payload["tokenization_consent_text"] = consent_text
@@ -193,13 +193,13 @@ def create_payment(
 
 # Refusals that mean "take this payment on the hosted checkout instead", rather than
 # "this payment cannot be taken". `tokenize_unavailable_on_fields` is among them by design:
-# keeping a card needs consent wording PayLink can evidence, and on a page the integrator
+# keeping a card needs consent wording GetPayIn can evidence, and on a page the integrator
 # owns there is nothing it could show or stand behind.
 FALLS_BACK_TO_CHECKOUT = {
     "fields_unavailable",
     "fields_unsupported",
     "origin_missing",
-    # A PayLink that cannot keep a card from hosted fields refuses it outright. One that
+    # A GetPayIn that cannot keep a card from hosted fields refuses it outright. One that
     # can refuses it only when the consent wording was left out.
     "tokenize_unavailable_on_fields",
     "tokenize_consent_required",
@@ -298,7 +298,7 @@ FINISHED: dict[str, str] = {}
 
 
 def data_of(answer: dict) -> dict:
-    """The `data` block of a PayLink answer, or an empty one when it carried none."""
+    """The `data` block of a GetPayIn answer, or an empty one when it carried none."""
     data = answer.get("data")
 
     return data if isinstance(data, dict) else {}
@@ -307,7 +307,7 @@ def data_of(answer: dict) -> dict:
 def charge_card(asked: dict, config: dict[str, str]) -> tuple[int, dict]:
     """Begins a charge on a vaulted card, by profiling the device the payer is on.
 
-    Hands back PayLink's own status with the answer. A refusal that reached the app as a
+    Hands back GetPayIn's own status with the answer. A refusal that reached the app as a
     success would be read as a payment: the app has nothing else to go on, and a declined
     charge announced as paid is the one mistake a payments harness must not make.
 
@@ -318,7 +318,7 @@ def charge_card(asked: dict, config: dict[str, str]) -> tuple[int, dict]:
     passcode. So this call ends at the page rather than at the charge, and the app opens it
     exactly as it opens a challenge -- [run_pending_charge] takes it from there.
 
-    Skipped when there is nowhere public to send the payer: the pages are PayLink's and the
+    Skipped when there is nowhere public to send the payer: the pages are GetPayIn's and the
     issuer's, both HTTPS, and a browser will not carry their answers down to plain HTTP.
     The charge still goes out, unauthenticated, which is what a harness with no tunnel can
     offer and is said out loud because nothing else marks the difference.
@@ -329,7 +329,7 @@ def charge_card(asked: dict, config: dict[str, str]) -> tuple[int, dict]:
 
     # `reference`, not `reference_number`: /tokens/charge calls this field one thing and
     # /tokens/authentication/setup calls it the other. The signature covers the fields the
-    # endpoint validates, so a name it does not know is dropped before PayLink signs and
+    # endpoint validates, so a name it does not know is dropped before GetPayIn signs and
     # the call comes back 422 "Invalid signature" -- which leaves the charge unauthenticated
     # rather than refused, and the payer is never asked for a passcode.
     setup_status, setup = call_tokens(
@@ -348,7 +348,7 @@ def charge_card(asked: dict, config: dict[str, str]) -> tuple[int, dict]:
         )
     )
 
-    # Both or neither: PayLink requires each with the other, and without them the issuer is
+    # Both or neither: GetPayIn requires each with the other, and without them the issuer is
     # never asked. Skipped when there is nowhere public to send the payer back to.
     authenticating = bool(public_base) and setup_status < 300 and setup.get("success")
 
@@ -363,9 +363,9 @@ def charge_card(asked: dict, config: dict[str, str]) -> tuple[int, dict]:
 
     if authenticating:
         # Kept apart from the charge until it is sent, because the signature is every field
-        # concatenated in the order PayLink declares them, and the device fields are
+        # concatenated in the order GetPayIn declares them, and the device fields are
         # declared before these three. Appending them to a charge that already carries
-        # these would sign a different string than the one PayLink rebuilds, and every
+        # these would sign a different string than the one GetPayIn rebuilds, and every
         # charge would come back 422 "Invalid signature".
         authentication: "OrderedDict[str, str]" = OrderedDict(
             (
@@ -376,9 +376,9 @@ def charge_card(asked: dict, config: dict[str, str]) -> tuple[int, dict]:
             )
         )
 
-        # Asked for only when the environment says PayLink understands the field, because
-        # the signature covers every field sent: against a PayLink that does not validate
-        # this one, it is dropped before PayLink signs and every charge comes back 422
+        # Asked for only when the environment says GetPayIn understands the field, because
+        # the signature covers every field sent: against a GetPayIn that does not validate
+        # this one, it is dropped before GetPayIn signs and every charge comes back 422
         # "Invalid signature". Opt in with GETPAYIN_REQUEST_3DS_CHALLENGE=1 once the
         # backend that reads it is deployed.
         #
@@ -404,19 +404,20 @@ def charge_card(asked: dict, config: dict[str, str]) -> tuple[int, dict]:
             "success": False,
             "status": "requires_authentication",
             "challenge_url": f"{public_base}/3ds/{reference}",
+            "return_state": reference,
         }
 
     status, answer = call_tokens("tokens/charge", charge, config)
 
-    # PayLink records the payment after the gateway has charged, so a server error can
-    # follow a charge. Handed on with a 200 it would read as a decline the payer can try
-    # again after; raised, it reaches the app as a 502, which it reports as unconfirmed.
+    # A server error can follow a charge. Handed on with a 200 it would read as a decline
+    # the payer can try again after; raised, it reaches the app as a 502, which it reports
+    # as unconfirmed.
     if status >= 500:
-        raise RuntimeError(f"PayLink answered {status}: the card may have been charged")
+        raise RuntimeError(f"GetPayIn answered {status}: the card may have been charged")
 
-    # The invoice is the only handle on what the issuer decided. PayLink answers a settled
+    # The invoice is the only handle on what the issuer decided. GetPayIn answers a settled
     # charge with no authentication fields at all, so whether this was a frictionless pass
-    # or no authentication is a question for `payment_attempts.eci_raw` on the PayLink side
+    # or no authentication is a question for `payment_attempts.eci_raw` on the GetPayIn side
     # -- and that needs the invoice id this prints.
     sys.stderr.write(
         f"charge {status} invoice={data_of(answer).get('invoice_id')} "
@@ -441,7 +442,9 @@ def run_pending_charge(reference: str, device: dict[str, str]) -> tuple[str, str
     pending = PENDING.pop(reference, None)
 
     if pending is None or "charge" not in pending:
-        return "link", unconfirmed_link("This server is not waiting on that charge")
+        return "link", unconfirmed_link(
+            "This server is not waiting on that charge", None, DEFAULT_RETURN_URL, reference
+        )
 
     charge = OrderedDict(pending["charge"])
     config = pending["config"]
@@ -457,12 +460,18 @@ def run_pending_charge(reference: str, device: dict[str, str]) -> tuple[str, str
         status, answer = call_tokens("tokens/charge", charge, config)
     except Exception:  # noqa: BLE001 - no answer at all is as unknown as a server error
         return "link", unconfirmed_link(
-            "PayLink did not answer: the card may have been charged", None, return_url
+            "GetPayIn did not answer: the card may have been charged",
+            None,
+            return_url,
+            reference,
         )
 
     if status >= 500:
         return "link", unconfirmed_link(
-            f"PayLink answered {status}: the card may have been charged", None, return_url
+            f"GetPayIn answered {status}: the card may have been charged",
+            None,
+            return_url,
+            reference,
         )
 
     data = answer.get("data", {})
@@ -474,7 +483,7 @@ def run_pending_charge(reference: str, device: dict[str, str]) -> tuple[str, str
 
     if status != 202:
         return "link", completion_link(
-            status, answer, data.get("invoice_id"), return_url
+            status, answer, data.get("invoice_id"), return_url, reference
         )
 
     PENDING[reference] = {
@@ -491,10 +500,10 @@ def run_pending_charge(reference: str, device: dict[str, str]) -> tuple[str, str
 
 
 def revoke_card(asked: dict, config: dict[str, str]) -> dict:
-    """Takes a vaulted card out of use, and forgets it here once PayLink has.
+    """Takes a vaulted card out of use, and forgets it here once GetPayIn has.
 
     Revoking is the payer asking for a card to be removed, so it is the one call here a
-    real app's own backend would make on a tap rather than on a payment. PayLink answers
+    real app's own backend would make on a tap rather than on a payment. GetPayIn answers
     the same way for a token it no longer holds as for one it has just taken away, so a
     store left out of step can be cleared by asking again.
     """
@@ -513,7 +522,7 @@ def revoke_card(asked: dict, config: dict[str, str]) -> dict:
 def device_check_page(pending: dict, reference: str) -> str:
     """The page that lets CyberSource look at the machine the payer is on.
 
-    PayLink answers `/tokens/authentication/setup` with a URL and an access token, and this
+    GetPayIn answers `/tokens/authentication/setup` with a URL and an access token, and this
     is what they are for: the token is posted into a hidden frame on that URL, the frame
     profiles the browser, and the charge that quotes the same reference is judged with the
     answer. A charge sent without it carries no authentication at all -- the issuer is never
@@ -599,7 +608,9 @@ def finish_authentication(reference: str) -> str:
     pending = PENDING.pop(reference, None)
 
     if pending is None:
-        return unconfirmed_link("This server is not waiting on that challenge")
+        return unconfirmed_link(
+            "This server is not waiting on that challenge", None, DEFAULT_RETURN_URL, reference
+        )
 
     return_url = pending.get("return_url") or DEFAULT_RETURN_URL
 
@@ -617,12 +628,15 @@ def finish_authentication(reference: str) -> str:
         )
     except Exception:  # noqa: BLE001 - no answer at all is as unknown as a server error
         link = unconfirmed_link(
-            "PayLink did not answer: the card may have been charged",
+            "GetPayIn did not answer: the card may have been charged",
             pending["invoice_id"],
             return_url,
+            reference,
         )
     else:
-        link = completion_link(status, answer, pending["invoice_id"], return_url)
+        link = completion_link(
+            status, answer, pending["invoice_id"], return_url, reference
+        )
 
     FINISHED[reference] = link
 
@@ -630,16 +644,23 @@ def finish_authentication(reference: str) -> str:
 
 
 def completion_link(
-    status: int, answer: object, invoice_id: object, return_url: str = DEFAULT_RETURN_URL
+    status: int,
+    answer: object,
+    invoice_id: object,
+    return_url: str = DEFAULT_RETURN_URL,
+    state: str | None = None,
 ) -> str:
-    """The return link for PayLink's answer to a completed challenge.
+    """The return link for GetPayIn's answer to a completed challenge.
 
     Only two answers say how it went: `success: true` with the invoice's paid status, and
-    a 422 with `success: false`, which is a decline. The link carries PayLink's own paid
+    a 422 with `success: false`, which is a decline. The link carries GetPayIn's own paid
     status, so the package can refuse an invoice that is not paid in full. Anything else --
-    a server error, an answer that names no invoice -- can follow the charge, because
-    PayLink records the payment after the gateway answers, so it gets a link that says
-    nothing about the outcome.
+    a server error, an answer that names no invoice -- can follow the charge, so it gets a
+    link that says nothing about the outcome.
+
+    `state` is the challenge's reference, which the app was given with the challenge URL
+    and passes as `expectedReturnState`: a link that does not carry it is not this
+    challenge's answer. It goes on every link built here, whatever the outcome.
     """
     body = answer if isinstance(answer, dict) else {}
     data = body.get("data") if isinstance(body.get("data"), dict) else {}
@@ -660,28 +681,39 @@ def completion_link(
         }
     else:
         return unconfirmed_link(
-            f"PayLink answered {status}: the card may have been charged",
+            f"GetPayIn answered {status}: the card may have been charged",
             invoice_id,
             return_url,
+            state,
         )
+
+    if state is not None:
+        fields["state"] = state
 
     return return_url + "?" + urllib.parse.urlencode(fields)
 
 
 def unconfirmed_link(
-    reason: str, invoice_id: object = None, return_url: str = DEFAULT_RETURN_URL
+    reason: str,
+    invoice_id: object = None,
+    return_url: str = DEFAULT_RETURN_URL,
+    state: str | None = None,
 ) -> str:
     """A return link that says nothing about how the charge ended.
 
     There is no link for "nobody knows". The package reads one without `success` as
     unreadable and closes the sheet, where `success=0` would offer the payer another try on
     a card that may have been charged. It names the invoice when there is one: a browser
-    sheet bound to that invoice passes over a link that names none.
+    sheet bound to that invoice passes over a link that names none. It carries the
+    challenge's `state` when there is one, so a sheet bound to it reads this link too.
     """
     fields = {"message": reason}
 
     if invoice_id is not None:
         fields["invoice_id"] = str(invoice_id)
+
+    if state is not None:
+        fields["state"] = state
 
     return return_url + "?" + urllib.parse.urlencode(fields)
 
@@ -701,7 +733,7 @@ class Handler(BaseHTTPRequestHandler):
 
     config: dict[str, str] = {}
 
-    # The key every call from the app carries. The routes a browser or PayLink reaches -- the
+    # The key every call from the app carries. The routes a browser or GetPayIn reaches -- the
     # fields page, the bank's challenge and the webhook -- cannot carry it and do not ask.
     key: str = ""
 
@@ -824,7 +856,7 @@ class Handler(BaseHTTPRequestHandler):
         )
 
     def _send_page(self) -> None:
-        """Serves the card fields page, pointed at whichever PayLink this server uses.
+        """Serves the card fields page, pointed at whichever GetPayIn this server uses.
 
         Served from here so one tunnel covers the page, the webhook and the charge: the
         origin registered on the integration has to serve the page, and the webhook has to
@@ -934,7 +966,7 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         # A challenge is an answer, not a failure: the app reads `challenge_url` and sends
-        # the payer to their bank. Everything else carries PayLink's own verdict, because a
+        # the payer to their bank. Everything else carries GetPayIn's own verdict, because a
         # refusal flattened to 200 is what makes a declined charge look like a payment.
         self._send(200 if answer.get("challenge_url") or answer.get("success") else 422, answer)
 
