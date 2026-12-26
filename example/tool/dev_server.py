@@ -629,7 +629,7 @@ def finish_authentication(reference: str) -> str:
             "This server is not waiting on that challenge", None, DEFAULT_RETURN_URL
         )
 
-    if "invoice_id" not in pending:
+    if pending.get("invoice_id") is None:
         return unconfirmed_link(
             "This server is not waiting on that challenge",
             None,
