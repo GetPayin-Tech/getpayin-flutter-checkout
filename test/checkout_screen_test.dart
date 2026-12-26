@@ -980,6 +980,112 @@ void main() {
     expect(webView.loadedUri, Uri.parse('$testCheckoutUrl?attempt=2'));
   });
 
+  group('an expected return state on the in-app screen', () {
+    const state = 'k3-9_Zq';
+    final paid = returnLink('success=1&invoice_id=4512&invoice_status=PAID');
+
+    testWidgets(
+        'is passed over by the provider for a link with another state '
+        'or none, and accepted with the right one', (tester) async {
+      await mountApp(tester);
+
+      var settled = false;
+      final pending = GetPayInCheckout.open(
+        testCheckoutUrl,
+        const OpenCheckoutOptions(
+          returnUrl: testReturnUrl,
+          presentation: CheckoutPresentation.inApp,
+          expectedReturnState: state,
+        ),
+      );
+
+      unawaited(pending.then((_) => settled = true));
+      await pumpFrames(tester);
+
+      await webView.navigate(paid);
+      await webView.navigate('$paid&state=other');
+      await pumpFrames(tester);
+
+      expect(settled, isFalse);
+
+      await webView.navigate('$paid&state=$state');
+      await pumpFrames(tester);
+
+      final result = await pending;
+
+      expect(result.status, CheckoutStatus.paid);
+      expect(result.invoiceId, '4512');
+    });
+
+    testWidgets('tells the view when it passed a link over', (tester) async {
+      final results = <CheckoutResult>[];
+      var passedOver = 0;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: GetPayInCheckoutView(
+            checkoutUrl: testCheckoutUrl,
+            returnUrl: testReturnUrl,
+            expectedReturnState: state,
+            onComplete: results.add,
+            onPassedOver: () => passedOver += 1,
+          ),
+        ),
+      );
+      await pumpFrames(tester);
+
+      await webView.navigate(paid);
+      await webView.navigate('$paid&state=other');
+
+      expect(passedOver, 2);
+      expect(results, isEmpty);
+
+      await webView.navigate('$paid&state=$state');
+
+      expect(passedOver, 2);
+      expect(results.single.status, CheckoutStatus.paid);
+    });
+
+    testWidgets(
+        'restarts the view when it changes, and holds the new one to it',
+        (tester) async {
+      final results = <CheckoutResult>[];
+      var passedOver = 0;
+
+      Widget view(String expected) {
+        return MaterialApp(
+          home: GetPayInCheckoutView(
+            checkoutUrl: testCheckoutUrl,
+            returnUrl: testReturnUrl,
+            expectedReturnState: expected,
+            onComplete: results.add,
+            onPassedOver: () => passedOver += 1,
+          ),
+        );
+      }
+
+      await tester.pumpWidget(view(state));
+      await pumpFrames(tester);
+
+      final first = webView.controllers.length;
+
+      await webView.navigate('$paid&state=$state');
+      await tester.pumpWidget(view('second-state'));
+      await pumpFrames(tester);
+
+      expect(webView.controllers.length, first + 1);
+
+      await webView.navigate('$paid&state=$state');
+
+      expect(passedOver, 1);
+      expect(results, hasLength(1));
+
+      await webView.navigate('$paid&state=second-state');
+
+      expect(results, hasLength(2));
+    });
+  });
+
   /*
    * The old web view goes on running for a moment after a new checkout replaces it, and its
    * page can still navigate or fail. None of that is the new checkout's.
