@@ -245,6 +245,7 @@ void main() {
       final pending = await openSheet(tester, configuration());
       final wallet = walletSurface();
 
+      wallet.changeUrl(page('$walletPageFragmentPrefix$fieldsPageVersion'));
       wallet.changeUrl(page(walletChargingFragment));
       await pumpFrames(tester);
       wallet.changeUrl(page(walletPendingFragment));
@@ -733,6 +734,75 @@ void main() {
       await pumpFrames(tester);
 
       expect(handovers, hasLength(1));
+    });
+  });
+
+  /*
+   * A page that states no version reads a held payment as a decline. When its charge mark
+   * lands inside the wait for a version it is not refused as outdated, so the sheet must not
+   * trust a decline from it. A page that stated the version keeps its retry.
+   */
+  group('a charge from a page that had stated no version', () {
+    final declined = returnLink('success=0&invoice_id=90210&message=Declined');
+    final paid = returnLink('success=1&invoice_id=90210&invoice_status=PAID');
+
+    Future<void> chargeInsideTheWait(
+      WidgetTester tester, {
+      required bool versionFirst,
+    }) async {
+      final wallet = walletSurface();
+
+      if (versionFirst) {
+        wallet.changeUrl(page('$walletPageFragmentPrefix$fieldsPageVersion'));
+      }
+
+      wallet.finishLoading();
+      await tester.pump(walletVersionWait - const Duration(seconds: 1));
+      wallet.changeUrl(page(walletChargingFragment));
+    }
+
+    testWidgets('settles a decline as outcome unknown and never retries',
+        (tester) async {
+      declareHostAppSchemes(const <String>['myapp']);
+      final handovers = <FieldsError>[];
+
+      final pending =
+          await openSheet(tester, configuration(onHandover: handovers.add));
+      final wallet = walletSurface();
+
+      await chargeInsideTheWait(tester, versionFirst: false);
+      await wallet.navigate(declined);
+      await tester.pump(walletVersionWait);
+      await pumpFrames(tester);
+
+      expect((await pending).code, CheckoutResultCode.outcomeUnknown);
+      expect(handovers, isEmpty);
+    });
+
+    testWidgets('keeps today\'s retry on a page that stated the version',
+        (tester) async {
+      declareHostAppSchemes(const <String>['myapp']);
+
+      await openSheet(tester, configuration());
+      final first = walletSurface();
+
+      await chargeInsideTheWait(tester, versionFirst: true);
+      await first.navigate(declined);
+      await pumpFrames(tester);
+
+      expect(walletSurface(), isNot(same(first)));
+    });
+
+    testWidgets('judges a paid answer as it always did', (tester) async {
+      declareHostAppSchemes(const <String>['myapp']);
+
+      final pending = await openSheet(tester, configuration());
+
+      await chargeInsideTheWait(tester, versionFirst: false);
+      await walletSurface().navigate(paid);
+      await pumpFrames(tester);
+
+      expect((await pending).status, CheckoutStatus.paid);
     });
   });
 

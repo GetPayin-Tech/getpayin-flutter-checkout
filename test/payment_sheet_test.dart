@@ -312,7 +312,7 @@ void main() {
     });
   });
 
-  testWidgets('takes a new card and settles on what PayLink answered',
+  testWidgets('takes a new card and settles on what GetPayIn answered',
       (tester) async {
     final pending = await openSheet(tester, configuration());
 
@@ -700,7 +700,7 @@ void main() {
 
   /*
    * The wallet row's page is one the sheet takes a return link from, so it may hold only
-   * the shop's own page and PayLink's, where a "Mobile App" integration's return link
+   * the shop's own page and GetPayIn's, where a "Mobile App" integration's return link
    * forwards the payer from. Frames inside it are the wallet's own and load anything.
    */
   group('the wallet page', () {
@@ -735,7 +735,7 @@ void main() {
       });
     }
 
-    testWidgets("may go to PayLink's page that forwards to the app",
+    testWidgets("may go to GetPayIn's page that forwards to the app",
         (tester) async {
       await openSheet(tester, configuration());
 
@@ -878,7 +878,7 @@ void main() {
   });
 
   /*
-   * Every row of the box is the height the sheet asked for, except the one PayLink frames
+   * Every row of the box is the height the sheet asked for, except the one GetPayIn frames
    * and words: consent wraps to a second line in some languages. The box is a fixed height
    * around a web view, so a row that grew without the box growing with it would put its
    * tick below the fold, and the pay button would refuse with nothing on screen saying why.
@@ -905,7 +905,7 @@ void main() {
   });
 
   /*
-   * A payment opened with `tokenize` keeps nothing unless the payer agrees on PayLink's own
+   * A payment opened with `tokenize` keeps nothing unless the payer agrees on GetPayIn's own
    * row, and that row is only drawn for a sheet told to keep the card. Both halves are the
    * integrator's to set, in two different places, and a payment missing the second one
    * settles as a success with no card kept.
@@ -1630,11 +1630,11 @@ void main() {
   });
 
   /*
-   * PayLink answers a paid invoice with `already_paid` as soon as the fields open. The
+   * GetPayIn answers a paid invoice with `already_paid` as soon as the fields open. The
    * payer may well have paid it a minute ago in another tab, so nothing here may read as
    * nothing having happened: an app told that creates a second payment for the order.
    */
-  group('an invoice PayLink says is already paid', () {
+  group('an invoice GetPayIn says is already paid', () {
     for (final fallBack in <bool>[true, false]) {
       testWidgets(
           'is reported unconfirmed with the fallback ${fallBack ? 'on' : 'off'}',
@@ -2361,6 +2361,7 @@ void main() {
 
       final pending = await openSheet(tester, configuration());
 
+      walletSurface().changeUrl('$testFieldsPageUrl#paylink-page-2');
       walletSurface().changeUrl(charging());
       await pumpFrames(tester);
       await walletSurface().navigate(
@@ -2445,7 +2446,7 @@ void main() {
     });
 
     /*
-     * Letting go is for the card form, which pays this invoice and which PayLink refuses to
+     * Letting go is for the card form, which pays this invoice and which GetPayIn refuses to
      * charge twice. A saved card is charged on an invoice of its own, so a wallet that never
      * answered and a saved card charged after it are two payments for one order, with the
      * sheet reporting one.
@@ -3151,6 +3152,7 @@ void main() {
 
       final wallet = walletSurface();
 
+      wallet.changeUrl('$testFieldsPageUrl#paylink-page-2');
       wallet.changeUrl(charging());
       await pumpFrames(tester);
       failTheCardForm();

@@ -479,6 +479,12 @@ class _GetPayInPaymentSheetState extends State<GetPayInPaymentSheet> {
   /// sheet reports after that could hide a second payment, so it reports unconfirmed.
   bool _walletStray = false;
 
+  /// True once a wallet page marked its charge before it had stated any version.
+  ///
+  /// Such a page predates the protocol and reads a held payment as a decline, so no answer
+  /// from it other than paid can be trusted to be one.
+  bool _walletUnversioned = false;
+
   /// A failure that means the card box cannot run, kept while another payment is in flight.
   ///
   /// The box loads behind the first screen, so it can fail while the wallet or a saved card
@@ -1018,11 +1024,17 @@ class _GetPayInPaymentSheetState extends State<GetPayInPaymentSheet> {
   /// A wallet decline leaves the sheet open, so the surface that reported it has to go: it
   /// has already latched, and the next answer would arrive to nobody. An answer that comes
   /// after the sheet has its answer or is closing is dropped: it has already reported one.
-  void _onWalletResult(CheckoutResult result) {
+  ///
+  /// After a charge from a page that stated no version, any answer but paid ends the sheet
+  /// unconfirmed, never offered again: that page reads a held payment as a decline.
+  void _onWalletResult(CheckoutResult answer) {
     if (_finished) {
       return;
     }
 
+    final unversioned =
+        _walletUnversioned && answer.status != CheckoutStatus.paid;
+    final result = unversioned ? _unconfirmed : answer;
     final declined =
         result.status == CheckoutStatus.notPaid && result.code == null;
 
@@ -1118,6 +1130,15 @@ class _GetPayInPaymentSheetState extends State<GetPayInPaymentSheet> {
       _walletChallenge = false;
       _error = null;
     });
+  }
+
+  /// Notes that the wallet page marked its charge before it had stated any version.
+  void _onWalletChargingUnversioned() {
+    if (_finished) {
+      return;
+    }
+
+    _walletUnversioned = true;
   }
 
   /// Gives the wallet the whole sheet while the issuer's check is up on its page, and gives
@@ -1456,6 +1477,7 @@ class _GetPayInPaymentSheetState extends State<GetPayInPaymentSheet> {
           onComplete: _onWalletResult,
           onCharging: _onWalletCharging,
           onChargingAfterLeaving: _onWalletChargingAfterLeaving,
+          onChargingUnversioned: _onWalletChargingUnversioned,
           onPending: _onWalletPending,
           onOutdated: _onWalletOutdated,
           onPaused: _onWalletPaused,

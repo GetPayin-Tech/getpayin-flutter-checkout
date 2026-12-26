@@ -35,6 +35,7 @@ class WalletSurface extends StatefulWidget {
     required this.onComplete,
     this.onCharging,
     this.onChargingAfterLeaving,
+    this.onChargingUnversioned,
     this.onPending,
     this.onOutdated,
     this.onPaused,
@@ -96,6 +97,16 @@ class WalletSurface extends StatefulWidget {
   /// including one from a new surface in this one's place. It can run after your own widget
   /// has gone, so check `mounted` before calling `setState`.
   final VoidCallback? onChargingAfterLeaving;
+
+  /// Called once, right after [onCharging], when the page marked its charge before it had
+  /// stated any version.
+  ///
+  /// A page that predates the protocol states none, and reads a held payment as a decline.
+  /// Its charge mark can arrive inside the wait for a version, so the page is not refused
+  /// as outdated, and a decline from it cannot be trusted. Settle any answer from this
+  /// surface other than paid as `outcome_unknown`: never offer the wallet again and never
+  /// report a decline.
+  final VoidCallback? onChargingUnversioned;
 
   /// Called once, when the page says the bank has not answered the wallet's charge.
   ///
@@ -448,7 +459,18 @@ class _WalletSurfaceState extends State<WalletSurface> {
 
     _chargingNoticed = true;
     _challengeNoticed = false;
-    (_stopped ? _onChargingAfterLeaving : widget.onCharging)?.call();
+
+    if (_stopped) {
+      _onChargingAfterLeaving?.call();
+
+      return;
+    }
+
+    widget.onCharging?.call();
+
+    if (_pageVersion == null) {
+      widget.onChargingUnversioned?.call();
+    }
   }
 
   /// Tells the host the issuer's check is up, or has gone with no charge, once per change.
