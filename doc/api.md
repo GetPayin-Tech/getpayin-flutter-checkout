@@ -201,29 +201,29 @@ See [The payment sheet](payment-sheet.md), which covers what it needs before it 
 
 ### `PaymentSheetConfiguration`
 
-| Option                     | Type                                          | Default    | What it does                                                                                                                                   |
-| -------------------------- | --------------------------------------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `session`                  | `PayLinkFieldsSession`                        | required   | The payment, from your server's `/init` with `mode: "fields"`.                                                                                 |
-| `fieldsPageUrl`            | `String`                                      | required   | The page you host at the integration's registered origin.                                                                                      |
-| `returnUrl`                | `String`                                      | required   | The link a wallet charge comes back to, and the one the hosted fallback uses.                                                                  |
-| `fieldsPageHeaders`        | `Map<String, String>`                         | `{}`       | Headers the page is asked for with, for an origin that will not serve it without.                                                              |
-| `collectBillingAddress`    | `bool`                                        | `false`    | Ask the payer for the address the card is billed to, and the name it is in.                                                                    |
-| `keepTheCard`              | `bool`                                        | `false`    | Ask the payer to keep the card for next time. GetPayIn's SDK draws the agreement.                                                               |
-| `successPause`             | `Duration`                                    | `1200ms`   | How long the sheet says the payment went through before it closes.                                                                             |
-| `onHandover`               | `void Function(FieldsError)?`                 | `null`     | Called with the reason when the sheet gives up and opens the hosted checkout.                                                                  |
-| `onDiagnostic`             | `void Function(String)?`                      | `null`     | A line for everything the card box reports. Says what happened, never what was typed.                                                          |
-| `billingCountries`         | `List<BillingCountry>`                        | all        | The countries the billing form offers. Narrow it, or translate it.                                                                             |
-| `billingCountry`           | `String`                                      | `'EG'`     | The country that form starts on, as an ISO 3166-1 alpha-2 code.                                                                                |
-| `expectedInvoiceId`        | `Object?`                                     | `null`     | A result naming another invoice is refused. Left `null`, the session's invoice is used. A saved card's charge makes its own.                   |
-| `expectedReturnState`      | `String?`                                     | `null`     | The `return_state` your server sent on `/init`. A card's, a wallet's and the hosted fallback's return link is taken only when it carries it.   |
-| `amountLabel`              | `String?`                                     | `null`     | What the pay button says until the gateway has priced the payment.                                                                             |
-| `wallets`                  | `List<PaymentWallet>`                         | `[]`       | The wallets to offer. One is shown: the one that belongs on this platform.                                                                     |
-| `savedCards`               | `List<SavedCard>`                             | `[]`       | The payer's vaulted cards, from your own backend.                                                                                              |
-| `chargeSavedCard`          | `Future<CheckoutResult> Function(SavedCard)?` | `null`     | Charges a vaulted card. Your server's call; it may open the issuer's challenge itself. Return `paymentPending` for a charge your server holds. |
-| `ownSchemes`               | `List<String>`                                | `[]`       | Extra schemes the wallet surface should refuse, on top of `declareHostAppSchemes`.                                                             |
-| `style`                    | `PaymentSheetStyle`                           | Stripe-ish | How the sheet is drawn, on both sides of the card box.                                                                                         |
-| `strings`                  | `PaymentSheetStrings`                         | English    | Every word the sheet says.                                                                                                                     |
-| `fallBackToHostedCheckout` | `bool`                                        | `true`     | Send the payer to `checkout_url` when the fields cannot take this payment.                                                                     |
+| Option                     | Type                                          | Default    | What it does                                                                                                                                  |
+| -------------------------- | --------------------------------------------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `session`                  | `PayLinkFieldsSession`                        | required   | The payment, from your server's `/init` with `mode: "fields"`.                                                                                |
+| `fieldsPageUrl`            | `String`                                      | required   | The page you host at the integration's registered origin.                                                                                     |
+| `returnUrl`                | `String`                                      | required   | The link a wallet charge comes back to, and the one the hosted fallback uses.                                                                 |
+| `fieldsPageHeaders`        | `Map<String, String>`                         | `{}`       | Headers the page is asked for with, for an origin that will not serve it without.                                                             |
+| `collectBillingAddress`    | `bool`                                        | `false`    | Ask the payer for the address the card is billed to, and the name it is in.                                                                   |
+| `keepTheCard`              | `bool`                                        | `false`    | Ask the payer to keep the card for next time. GetPayIn's SDK draws the agreement.                                                             |
+| `successPause`             | `Duration`                                    | `1200ms`   | How long the sheet says the payment went through before it closes.                                                                            |
+| `onHandover`               | `void Function(FieldsError)?`                 | `null`     | Called with the reason when the sheet gives up and opens the hosted checkout.                                                                 |
+| `onDiagnostic`             | `void Function(String)?`                      | `null`     | A line for everything the card box reports. Says what happened, never what was typed.                                                         |
+| `billingCountries`         | `List<BillingCountry>`                        | all        | The countries the billing form offers. Narrow it, or translate it.                                                                            |
+| `billingCountry`           | `String`                                      | `'EG'`     | The country that form starts on, as an ISO 3166-1 alpha-2 code.                                                                               |
+| `expectedInvoiceId`        | `Object?`                                     | `null`     | A result naming another invoice is refused. Left `null`, the session's invoice is used. A saved card's charge makes its own.                  |
+| `expectedReturnState`      | `String?`                                     | `null`     | The `return_state` your server sent on `/init`. A card's, a wallet's and the hosted fallback's return link is taken only when it carries it.  |
+| `amountLabel`              | `String?`                                     | `null`     | What the pay button says until the gateway has priced the payment.                                                                            |
+| `wallets`                  | `List<PaymentWallet>`                         | `[]`       | The wallets to offer. One is shown: the one that belongs on this platform.                                                                    |
+| `savedCards`               | `List<SavedCard>`                             | `[]`       | The payer's vaulted cards, from your own backend.                                                                                             |
+| `chargeSavedCard`          | `Future<CheckoutResult> Function(SavedCard)?` | `null`     | Charges a vaulted card. Your server's call; it may open the issuer's challenge itself. A held charge: return `notPaid` with `paymentPending`. |
+| `ownSchemes`               | `List<String>`                                | `[]`       | Extra schemes the wallet surface should refuse, on top of `declareHostAppSchemes`.                                                            |
+| `style`                    | `PaymentSheetStyle`                           | Stripe-ish | How the sheet is drawn, on both sides of the card box.                                                                                        |
+| `strings`                  | `PaymentSheetStrings`                         | English    | Every word the sheet says.                                                                                                                    |
+| `fallBackToHostedCheckout` | `bool`                                        | `true`     | Send the payer to `checkout_url` when the fields cannot take this payment.                                                                    |
 
 ## `PayLinkFieldsSession.fromInit(response)`
 
@@ -267,12 +267,12 @@ says how they fit together.
 | `CardFieldsController.onRefused` | One line for each message the box refused, and why: one without the page's key, or an answer to no charge it is waiting for. |
 | `CardFieldsSnapshot`             | What the box knows at one moment. `chargeStarted` is true from the charge until its answer.                                  |
 | `applyFieldsEvent`               | What one event does to a snapshot, as a pure function.                                                                       |
-| `FieldsEvent`                    | What the page reports. The eight kinds are listed below the table.                                                           |
+| `FieldsEvent`                    | What the page reports. The nine kinds are listed below the table.                                                            |
 | `FieldsPayment.attempt`          | The code the host sent with the charge; the box reports only an answer that carries it back.                                 |
 | `FieldsError.attempt`            | The same code on a failure; while a charge runs, the box takes only a failure that carries it.                               |
 | `payCommand({..., attempt})`     | The script that charges the card, carrying that code.                                                                        |
 | `FieldsFailure`                  | Why the fields could not take the payment. `sendsPayerToHostedCheckout` says which ones hand the payer over.                 |
-| `WalletSurface`                  | The wallet button. Its four callbacks are listed below the table.                                                            |
+| `WalletSurface`                  | The wallet button. Its seven optional callbacks are listed below the table.                                                  |
 | `PayLinkFieldsSession`           | The payment, as `/init` described it.                                                                                        |
 
 A `FieldsEvent` is one of `FieldsReady`, `FieldsChanged`, `FieldsAuthenticating`,
@@ -281,8 +281,9 @@ A `FieldsEvent` is one of `FieldsReady`, `FieldsChanged`, `FieldsAuthenticating`
 consent row has become: GetPayIn frames that row and words it, so it is the one row of the
 box whose height the sheet cannot work out for itself.
 
-`WalletSurface` reports through seven callbacks. `onCharging` says its charge is out;
-`onChargingAfterLeaving`, the same after the button left the screen; `onUnavailable`, that the
+`WalletSurface` reports through eight optional callbacks. `onCharging` says its charge is out;
+`onChargingAfterLeaving`, the same after the button left the screen; `onChargingUnversioned`,
+that the charge came from a page that had stated no version; `onUnavailable`, that the
 wallet cannot be shown; `onChallenge`, that the issuer's check is up or has gone; `onPending`,
 that the bank has not answered its charge; `onPaused`, that card payments are paused for the
 merchant; `onOutdated`, that the page states no version or an older one. It takes
