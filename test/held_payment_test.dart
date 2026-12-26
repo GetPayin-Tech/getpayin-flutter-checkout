@@ -275,6 +275,28 @@ void main() {
       expect(result.code, CheckoutResultCode.paymentPending);
       expect(result.message, const PaymentSheetStrings().paymentPending);
     });
+
+    testWidgets('is never reported paid, whatever status your server gave it',
+        (tester) async {
+      final pending = await openSheet(
+        tester,
+        configuration(
+          savedCards: const <SavedCard>[SavedCard(id: 'pm_1', last4: '7492')],
+          chargeSavedCard: (_) async => const CheckoutResult(
+            status: CheckoutStatus.paid,
+            code: CheckoutResultCode.paymentPending,
+          ),
+        ),
+      );
+
+      await tester.tap(find.text(r'Pay $97.42'));
+      await pumpFrames(tester);
+
+      final result = await pending;
+
+      expect(result.status, CheckoutStatus.notPaid);
+      expect(result.code, CheckoutResultCode.paymentPending);
+    });
   });
 
   group('card payments paused for the merchant', () {

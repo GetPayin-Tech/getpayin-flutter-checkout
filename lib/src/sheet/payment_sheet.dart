@@ -893,7 +893,7 @@ class _GetPayInPaymentSheetState extends State<GetPayInPaymentSheet> {
       _close(
         _Settled(
           result.downgradedTo(
-            result.status,
+            CheckoutStatus.notPaid,
             code: CheckoutResultCode.paymentPending,
             message: _config.strings.paymentPending,
           ),
