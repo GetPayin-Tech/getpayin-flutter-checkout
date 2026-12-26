@@ -80,6 +80,10 @@ class SessionGuard {
   }
 
   /// Runs a checkout started while this guard is held, if the holder lent it the place.
+  ///
+  /// Refused while another loan's checkout is still open: a checkout can outlive the work it
+  /// was lent to, and a second loan taking the place over it would free the guard when it
+  /// ended, with the first still on screen. Only the loan that set [_lentRun] clears it.
   Future<T> _runLent<T>(Future<T> Function() work) async {
     final loan = Zone.current[_loanKey];
 
@@ -88,7 +92,8 @@ class SessionGuard {
         loan.run == null ||
         !identical(loan.run, _run) ||
         loan.taken ||
-        loan.ended) {
+        loan.ended ||
+        _lentRun != null) {
       throw const GetPayInSessionBusyError();
     }
 
@@ -99,7 +104,10 @@ class SessionGuard {
       return await work();
     } finally {
       loan.taken = false;
-      _lentRun = null;
+
+      if (identical(_lentRun, loan)) {
+        _lentRun = null;
+      }
     }
   }
 }

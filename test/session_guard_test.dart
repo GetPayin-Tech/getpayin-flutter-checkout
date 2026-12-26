@@ -231,6 +231,37 @@ void main() {
       expect(guard.busy, isFalse);
     });
 
+    test('refuses a second loan while the first one\'s checkout is still open',
+        () async {
+      final guard = SessionGuard();
+      final sheet = Completer<void>();
+      final challenge = Completer<String>();
+      final open = guard.run(() => sheet.future);
+      late Future<String> first;
+
+      await guard.lend(() async {
+        first = guard.run(() => challenge.future);
+      });
+
+      await expectLater(
+        guard.lend(() => guard.run(() async => 'second')),
+        throwsA(isA<GetPayInSessionBusyError>()),
+      );
+
+      sheet.complete();
+      await open;
+
+      expect(
+        guard.busy,
+        isTrue,
+        reason: 'the refused loan must not free the first one\'s place',
+      );
+
+      challenge.complete('first');
+      expect(await first, 'first');
+      expect(guard.busy, isFalse);
+    });
+
     test('lends nothing to another guard', () async {
       final mine = SessionGuard();
       final theirs = SessionGuard();
