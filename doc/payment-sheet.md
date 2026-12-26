@@ -31,9 +31,9 @@ app never holds your hash token and never calls a gateway.
 | Requirement                                             | Where                                                    |
 | ------------------------------------------------------- | -------------------------------------------------------- |
 | **Hosted card fields enabled** for your company         | Off by default. Ask your GetPayIn account manager.       |
-| A registered **origin** — the host that serves the page | Dashboard → **Settings → Payment Integrations**          |
+| A registered **origin**: the host that serves the page  | Dashboard → **Settings → Payment Integrations**          |
 | **HTTPS** on that origin                                | The card iframes and 3-D Secure will not load over HTTP. |
-| The page itself, hosted at that origin                  | [`paylink-fields.html`](paylink-fields.html) — see below |
+| The page itself, hosted at that origin                  | [`paylink-fields.html`](paylink-fields.html) (see below) |
 
 > **PCI scope.** The hosted checkout keeps you in **SAQ A**. Hosting the fields moves you to
 > **SAQ A-EP**, because your page owns the form even though it never sees the card. Confirm
@@ -84,9 +84,10 @@ The sheet notices from its first message, before the payer can pay, and reports
 **0.3.0 changed the page, so host the new copy.** The card page now states its protocol
 version on `ready` and says on every payment whether the bank answered (`pending`, `false`
 included), and the wallet page writes `paylink-page-2` on its own address as soon as it has its
-token. A page that states no version, an older one, or a payment that does not say whether the
-bank answered, is `page_outdated` before any charge: such a page reads a payment the bank has
-not answered as a decline, which is how one payment becomes two. The wallet page is given 4
+token. A page that states no version, or an older one, is `page_outdated` before any charge.
+A payment answer that does not say whether the bank answered comes after the charge, so it
+settles `outcomeUnknown`: such a page reads a payment the bank has not answered as a decline,
+which is how one payment becomes two. The wallet page is given 4
 seconds after it loads to state its version. A wallet page that marks its charge inside that
 wait has not been refused yet, so its charge goes out and the page may still read a held
 payment as a decline: the sheet settles any answer from it other than paid as

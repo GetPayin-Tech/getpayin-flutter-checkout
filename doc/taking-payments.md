@@ -287,10 +287,10 @@ payment.
 a signature. On a card save, it is the `card_token.created` webhook that says the card is real.
 
 **The app never verifies a signature.** Checking one takes your hash token, and a hash token
-in an app is a hash token in every copy of it. Your server verifies the link. Send it the
-whole `returnUrl` and let the server SDK's `returnLinks.verify` read it, then act only on
-the values `verify` returns, never on the app's own `invoiceId`, `invoiceStatus` or
-`externalReference`. Use `signature_v2`, which ties every value to its field.
+in an app is a hash token in every copy of it. Your server verifies the link. Send the
+whole `returnUrl` to your own server, and never log it or pass it to anyone else. Let the
+server SDK's `returnLinks.verify` read it, then act only on the values `verify` returns,
+never on the app's own `invoiceId`, `invoiceStatus` or `externalReference`. Use `signature_v2`, which ties every value to its field.
 
 The whole link stays in `returnUrl`, so your server can check it. If you read the values
 yourself, read them the same strict way: exact names, no case folding, no decoding of names,

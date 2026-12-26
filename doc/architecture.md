@@ -73,8 +73,9 @@ the navigation decisions in the Dart VM.
 Four details in there are load-bearing, not style:
 
 1. **The navigation handler belongs to one checkout.** It completes at most once, so it is
-   rebuilt when `checkoutUrl`, `returnUrl` or `expectedInvoiceId` changes, and must _not_ be
-   rebuilt on an ordinary rebuild, which would reset the latch and report one payment twice.
+   rebuilt when `checkoutUrl`, `returnUrl`, `expectedInvoiceId` or `expectedReturnState`
+   changes, and must _not_ be rebuilt on an ordinary rebuild, which would reset the latch and
+   report one payment twice.
    The callbacks reach it through `widget`, which is always the current one.
 2. **A failed load always shows the top bar.** Otherwise a checkout that cannot load with
    `headerShown: false` is a blank screen with no way out, the `open()` future never settles,

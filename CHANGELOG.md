@@ -26,7 +26,8 @@ for the payment sheet, make a new copy with `tool/write_fields_page.dart` (or ta
   The fields page now forwards `pending`, and the sheet ends with `paymentPending` and tells
   the payer not to pay again. A wallet payment held the same way ends the same way. A saved
   card your own server holds can be returned as `notPaid` with `paymentPending` and ends the
-  same way.
+  same way. Whatever status `chargeSavedCard` gave an answer carrying `paymentPending`, the
+  sheet reports it as `notPaid`, never `paid`.
 - The fields page states its protocol version. The card page sends `pageVersion` on `ready`
   and on every payment says whether the bank answered (`pending`, `false` included), and the
   wallet page writes `paylink-page-2` on its own address as soon as it has its token. A host
@@ -46,7 +47,10 @@ for the payment sheet, make a new copy with `tool/write_fields_page.dart` (or ta
   wallet page's address, and only off the origin the integration registered: a mark on any
   other address is ignored. The wallet page you host has to be the 0.3.0 one for a held
   wallet payment to be reported, and for a merchant whose card payments are paused to end the
-  sheet as `cardAcceptancePaused` instead of leaving the wallet button up.
+  sheet as `cardAcceptancePaused` instead of leaving the wallet button up. The paused mark is
+  read after the wallet reports its charge too, because a paused merchant is refused
+  before any charge, so nothing was charged: the sheet then ends as `cardAcceptancePaused` rather than
+  waiting on the wallet or settling `outcomeUnknown`.
 - `CheckoutResult` and `CardSaveResult` have a new field, `externalReference`, and
   `CheckoutResult` compares it. `FieldsReady` has an optional `pageVersion`, `FieldsPayment`
   an optional `pending`, and `resultFromPayment`, `returnLinkAnswers`, `settlePaidClaim`

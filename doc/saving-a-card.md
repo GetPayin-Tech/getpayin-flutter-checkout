@@ -77,11 +77,8 @@ none. Only three values can appear:
 
 The package reads `success`, `invoice_id`, `invoice_status`, `message` and
 `external_reference` off the return link, and no card token: there is no field for one on
-`CardSaveResult`. A link can carry more than that: the signed `signature` and
-`signature_v2`, and the unsigned `state`, `auth_code` and `card_token`. A payment opened with
-hosted fields and `tokenize` can end on a return-link page that shows the card token in the
-in-app browser. It is not read into a result, and it is still in the raw `returnUrl`, so never
-log or forward that link.
+`CardSaveResult`. The link can carry other fields the package does not read. Send the raw
+`returnUrl` only to your own server, and never log it or pass it on.
 
 The token reaches you on the **`card_token.created` webhook**, which is also what makes the save
 real: a payer whose phone dies between the vaulting and the return link has still saved
