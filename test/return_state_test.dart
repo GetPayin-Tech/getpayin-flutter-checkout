@@ -383,51 +383,45 @@ void main() {
     });
   });
 
-  group('a card save held to the state', () {
+  group('a card save given a state', () {
     final saved = returnLink('success=1&invoice_id=4512&invoice_status=VOIDED');
 
-    test('is a save when the link carries the expected state', () {
+    test('is refused by readCardSave, which never sees a state to match', () {
       expect(
-        readCardSave('$saved&state=$_state',
-                expectedInvoiceId: 4512, expectedReturnState: _state)
-            .status,
-        CardSaveStatus.saved,
+        () => readCardSave('$saved&state=$_state',
+            expectedInvoiceId: 4512, expectedReturnState: _state),
+        throwsA(isA<GetPayInConfigError>()),
       );
     });
 
-    test('is no save when the link carries another state or none', () {
-      for (final link in <String>['$saved&state=nope', saved]) {
-        final save = readCardSave(link,
-            expectedInvoiceId: 4512, expectedReturnState: _state);
+    test('is refused by cardSaveFromCheckout as well', () {
+      final checkout =
+          CheckoutResult(status: CheckoutStatus.paid, returnUrl: saved);
 
-        expect(save.status, CardSaveStatus.notSaved);
-        expect(save.code, CheckoutResultCode.wrongReturnState);
-      }
+      expect(
+        () => cardSaveFromCheckout(checkout,
+            expectedInvoiceId: 4512, expectedReturnState: _state),
+        throwsA(isA<GetPayInConfigError>()),
+      );
     });
 
-    test('leaves a refused card as it was', () {
-      final save = readCardSave(returnLink('success=0&invoice_id=4512'),
-          expectedInvoiceId: 4512, expectedReturnState: _state);
+    test('is refused even when the checkout was cancelled or had no link', () {
+      expect(
+        () => cardSaveFromCheckout(cancelledResult('closed'),
+            expectedReturnState: _state),
+        throwsA(isA<GetPayInConfigError>()),
+      );
+    });
 
-      expect(save.code, isNull);
+    test('is saved as before when none is given', () {
+      expect(readCardSave(saved, expectedInvoiceId: 4512).status,
+          CardSaveStatus.saved);
     });
 
     test('reports the external reference the link carried', () {
       expect(
         readCardSave('$saved&external_reference=ORD-77').externalReference,
         'ORD-77',
-      );
-    });
-
-    test('holds the checkout it was read out of to the state as well', () {
-      final checkout =
-          CheckoutResult(status: CheckoutStatus.paid, returnUrl: saved);
-
-      expect(
-        cardSaveFromCheckout(checkout,
-                expectedInvoiceId: 4512, expectedReturnState: _state)
-            .code,
-        CheckoutResultCode.wrongReturnState,
       );
     });
   });

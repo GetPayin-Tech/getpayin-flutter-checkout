@@ -76,8 +76,8 @@ class CardSaveResult {
   /// `AUTHORIZED`, `VOIDED` or `CAPTURED`. Never `PAID`.
   final String? verificationStatus;
 
-  /// `unreadableReturnLink`, `wrongInvoice`, `wrongReturnState` or `outcomeUnknown`, and null
-  /// for a card simply refused.
+  /// `unreadableReturnLink`, `wrongInvoice` or `outcomeUnknown`, and null for a card simply
+  /// refused.
   final CheckoutResultCode? code;
 
   final String? message;
@@ -420,7 +420,7 @@ All extend `GetPayInCheckoutError`, which implements `Exception` and carries a `
 
 | Error                          | When                                                                                                                                                                                                                             |
 | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GetPayInConfigError`          | `checkoutUrl` is not an `http(s)` URL, `returnUrl` has no scheme, `expectedInvoiceId` cannot be an invoice id, or `expectedReturnState` is not what the server accepts. `saveCard` also throws it for any `expectedReturnState`. |
+| `GetPayInConfigError`          | `checkoutUrl` is not an `http(s)` URL, `returnUrl` has no scheme, `expectedInvoiceId` cannot be an invoice id, or `expectedReturnState` is not what the server accepts. Card saves throw it for any `expectedReturnState`.       |
 | `GetPayInProviderMissingError` | An in-app checkout with no `GetPayInProvider` mounted, or one that cannot reach a `Navigator`.                                                                                                                                   |
 | `GetPayInSessionBusyError`     | Another checkout is still open.                                                                                                                                                                                                  |
 
@@ -436,8 +436,8 @@ diagnostics. You do not need them for a normal integration.
 | `readReturnState(url)`                                                   | The `state` a link carries, or null for none, a repeated one, a look-alike name or a value the server never sends.                 |
 | `returnStateMatches(url, expected)`                                      | True when a link carries the `return_state` that was expected, or none was.                                                        |
 | `returnStatePattern`                                                     | What a `return_state` can be: 1 to 128 letters, digits, `-` and `_`.                                                               |
-| `readCardSave(url, {expectedInvoiceId, expectedReturnState})`            | The same link, read as a card save rather than as a payment.                                                                       |
-| `cardSaveFromCheckout(result, {expectedInvoiceId, expectedReturnState})` | Reads a card save out of a `CheckoutResult` the package already produced.                                                          |
+| `readCardSave(url, {expectedInvoiceId, expectedReturnState})`            | The same link, read as a card save. Giving `expectedReturnState` throws `GetPayInConfigError`.                                     |
+| `cardSaveFromCheckout(result, {expectedInvoiceId, expectedReturnState})` | Reads a card save out of a `CheckoutResult`. Giving `expectedReturnState` throws the same.                                         |
 | `resolveReturn(url, {expectedInvoiceId, expectedReturnState})`           | The same, bound to an invoice and a state. Both presentations use this.                                                            |
 | `matchesReturnUrl(url, returnUrl)`                                       | True when `url` is the return link, whatever its query.                                                                            |
 | `cancelledResult([message])`                                             | The result a payer who closed the checkout gets.                                                                                   |

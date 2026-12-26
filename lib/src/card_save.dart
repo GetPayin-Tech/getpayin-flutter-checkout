@@ -1,5 +1,6 @@
 import 'core/invoice_id.dart';
 import 'core/return_url.dart';
+import 'errors.dart';
 import 'types.dart';
 
 /// How a card save ended.
@@ -62,9 +63,8 @@ class CardSaveResult {
 
   /// Why this is not a save, when the reason is worth branching on.
   ///
-  /// Only [CheckoutResultCode.unreadableReturnLink], [CheckoutResultCode.wrongInvoice],
-  /// [CheckoutResultCode.wrongReturnState] and [CheckoutResultCode.outcomeUnknown] can
-  /// appear. A card the gateway refused carries no
+  /// Only [CheckoutResultCode.unreadableReturnLink], [CheckoutResultCode.wrongInvoice] and
+  /// [CheckoutResultCode.outcomeUnknown] can appear. A card the gateway refused carries no
   /// code, exactly as a declined payment does not.
   final CheckoutResultCode? code;
 
@@ -90,13 +90,23 @@ const String _unreadableMessage =
     'The card save returned without a status this package recognises. Check the card on '
     'your server before you offer it to the payer again.';
 
-const String _wrongReturnStateMessage =
-    'The return link did not carry the return state this card save was opened with, so it '
-    "is not this run's result.";
+const String _noReturnStateMessage =
+    'A card save does not take expectedReturnState: tokens/init has no return_state, so the '
+    'return link of a card save carries no state to match. Leave it out.';
 
 const String _wrongInvoiceMessage =
     'The return link named a different verification from the one this card save was opened '
     "for, so it is not this run's result.";
+
+/// Refuses an expected return state, which a card save can never match.
+///
+/// `tokens/init` takes no `return_state`, so the return link of a card save never carries a
+/// `state`, and a save read against one would always come back `notSaved`.
+void _refuseReturnState(String? expectedReturnState) {
+  if (expectedReturnState != null) {
+    throw const GetPayInConfigError(_noReturnStateMessage);
+  }
+}
 
 /// Reads a tokenization run's return link.
 ///
@@ -105,11 +115,16 @@ const String _wrongInvoiceMessage =
 /// for one of them is refused — because it is the same link, signed the same way. What
 /// differs is only what a success is allowed to mean: here the invoice is expected to end
 /// unpaid, so the state of the verification is reported rather than held against it.
+///
+/// There is no expected return state to hold the link to: the return link of a card save
+/// never carries one, so giving [expectedReturnState] throws [GetPayInConfigError].
 CardSaveResult readCardSave(
   String url, {
   Object? expectedInvoiceId,
   String? expectedReturnState,
 }) {
+  _refuseReturnState(expectedReturnState);
+
   final claim = readReturnClaim(url);
 
   if (claim.code == CheckoutResultCode.unreadableReturnLink) {
@@ -131,19 +146,6 @@ CardSaveResult readCardSave(
     message: claim.message,
     returnUrl: url,
   );
-
-  if (save.status == CardSaveStatus.saved &&
-      !returnStateMatches(url, expectedReturnState)) {
-    return CardSaveResult(
-      status: CardSaveStatus.notSaved,
-      invoiceId: save.invoiceId,
-      verificationStatus: save.verificationStatus,
-      externalReference: save.externalReference,
-      code: CheckoutResultCode.wrongReturnState,
-      message: _wrongReturnStateMessage,
-      returnUrl: url,
-    );
-  }
 
   if (save.status != CardSaveStatus.saved || expectedInvoiceId == null) {
     return save;
@@ -173,11 +175,15 @@ CardSaveResult readCardSave(
 ///
 /// A checkout that went with no link and nobody able to confirm it keeps its
 /// [CheckoutResultCode.outcomeUnknown]: the card may have been saved, which is not a bug.
+///
+/// Giving [expectedReturnState] throws [GetPayInConfigError], as it does for [readCardSave].
 CardSaveResult cardSaveFromCheckout(
   CheckoutResult checkout, {
   Object? expectedInvoiceId,
   String? expectedReturnState,
 }) {
+  _refuseReturnState(expectedReturnState);
+
   if (checkout.status == CheckoutStatus.cancelled) {
     return CardSaveResult(
         status: CardSaveStatus.cancelled, message: checkout.message);
@@ -196,6 +202,5 @@ CardSaveResult cardSaveFromCheckout(
   return readCardSave(
     link,
     expectedInvoiceId: expectedInvoiceId,
-    expectedReturnState: expectedReturnState,
   );
 }

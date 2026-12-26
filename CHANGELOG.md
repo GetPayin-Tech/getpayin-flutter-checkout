@@ -49,8 +49,12 @@ for the payment sheet, make a new copy with `tool/write_fields_page.dart` (or ta
   sheet as `cardAcceptancePaused` instead of leaving the wallet button up.
 - `CheckoutResult` and `CardSaveResult` have a new field, `externalReference`, and
   `CheckoutResult` compares it. `FieldsReady` has an optional `pageVersion`, `FieldsPayment`
-  an optional `pending`, and `resultFromPayment`, `returnLinkAnswers`, `settlePaidClaim`,
-  `resolveReturn`, `readCardSave` and `cardSaveFromCheckout` take the state too.
+  an optional `pending`, and `resultFromPayment`, `returnLinkAnswers`, `settlePaidClaim`
+  and `resolveReturn` take the state too.
+- `readCardSave` and `cardSaveFromCheckout` throw `GetPayInConfigError` when given an
+  `expectedReturnState`, as `saveCard` does: a card save's return link never carries a
+  `state`, so every save read against one would have come back `notSaved` with
+  `wrongReturnState`.
 
 ### Added
 
