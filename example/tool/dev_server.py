@@ -435,17 +435,32 @@ def run_pending_charge(reference: str, device: dict[str, str]) -> tuple[str, str
     reads). The device fields go with it: an authentication is judged on the machine the
     payer is on, and a charge that states nothing about it is judged on nothing.
 
-    The reference is spent either way. A page the payer reloads, or a back button, must not
-    put a second charge on the same card: the first one's answer is already on its way to
-    the app, and a harness that charged twice would be the only thing in the room that
-    could not tell one payment from two.
-    """
-    pending = PENDING.pop(reference, None)
+    The reference is spent once the charge is sent. A page the payer reloads, or a back
+    button, must not put a second charge on the same card: the first one's answer is already
+    on its way to the app, and a harness that charged twice would be the only thing in the
+    room that could not tell one payment from two.
 
-    if pending is None or "charge" not in pending:
+    An entry that holds no charge is the one waiting on the issuer, after a 202. A reload of
+    the charge page that finds it is not a charge to send, and it must not use the entry
+    up, or the issuer's later return would find nothing. The link it gets carries that
+    entry's `state`, so a sheet bound to it reads the link too.
+    """
+    pending = PENDING.get(reference)
+
+    if pending is None:
         return "link", unconfirmed_link(
             "This server is not waiting on that charge", None, DEFAULT_RETURN_URL
         )
+
+    if "charge" not in pending:
+        return "link", unconfirmed_link(
+            "This server is not waiting on that charge",
+            None,
+            pending.get("return_url") or DEFAULT_RETURN_URL,
+            pending.get("state"),
+        )
+
+    del PENDING[reference]
 
     charge = OrderedDict(pending["charge"])
     config = pending["config"]
@@ -604,16 +619,30 @@ def finish_authentication(reference: str) -> str:
     The link is the one the hosted checkout sends an app back on, so the package reads it
     with the rules it already has. It is this server asserting the outcome, not PayLink --
     which is why the app treats a result as a report and the webhook as the proof.
+
+    An entry that holds no invoice has not been charged yet, so the issuer has nothing to
+    return from. It is left where it is and the link carries its `state`, so a sheet bound
+    to it reads the link too.
     """
     if reference in FINISHED:
         return FINISHED[reference]
 
-    pending = PENDING.pop(reference, None)
+    pending = PENDING.get(reference)
 
     if pending is None:
         return unconfirmed_link(
             "This server is not waiting on that challenge", None, DEFAULT_RETURN_URL
         )
+
+    if "invoice_id" not in pending:
+        return unconfirmed_link(
+            "This server is not waiting on that challenge",
+            None,
+            pending.get("return_url") or DEFAULT_RETURN_URL,
+            pending.get("state"),
+        )
+
+    del PENDING[reference]
 
     return_url = pending.get("return_url") or DEFAULT_RETURN_URL
     state = pending.get("state")
@@ -671,10 +700,12 @@ def completion_link(
     body = answer if isinstance(answer, dict) else {}
     data = body.get("data") if isinstance(body.get("data"), dict) else {}
 
-    if status < 300 and body.get("success") is True and data.get("paid_status"):
+    named = data.get("invoice_id") or invoice_id
+
+    if status < 300 and body.get("success") is True and data.get("paid_status") and named:
         fields = {
             "success": "1",
-            "invoice_id": data.get("invoice_id") or invoice_id,
+            "invoice_id": named,
             "invoice_status": str(data["paid_status"]),
             "message": "Charged the saved card.",
         }
