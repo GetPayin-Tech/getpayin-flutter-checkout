@@ -123,6 +123,13 @@ def create_payment(
     be kept for next time, changes nothing about the signature.
     A company that does not have them answers 403 `fields_unavailable`, and rather than
     leave the tester with nothing, this asks again without them and says what happened.
+
+    `tokenization_consent_text` is required with mode "fields": on the integrator's own form
+    there is no consent box of GetPayIn's, so the wording shown is what gets stored and relied
+    on in a dispute. Like `tokenize`, it is outside the signature.
+
+    The API sits behind an edge that answers 1010 to a default urllib signature, so the
+    request names itself with `USER_AGENT`.
     """
     payload: "OrderedDict[str, str]" = OrderedDict(
         (
@@ -140,9 +147,6 @@ def create_payment(
     if tokenize:
         payload["tokenize"] = True
 
-    # Required with mode "fields": on the integrator's own form there is no consent box of
-    # GetPayIn's, so the wording shown is what gets stored and relied on in a dispute. Like
-    # `tokenize`, it is outside the signature.
     if consent_text:
         payload["tokenization_consent_text"] = consent_text
 
@@ -156,7 +160,6 @@ def create_payment(
         headers={
             "Content-Type": "application/json",
             "Accept": "application/json",
-            # The edge in front of the API refuses a default urllib signature with a 1010.
             "User-Agent": USER_AGENT,
         },
         method="POST",
@@ -328,17 +331,32 @@ def charge_card(asked: dict, config: dict[str, str]) -> tuple[int, dict]:
     unconfirmed.
 
     The invoice id is printed so the invoice can be looked up with GetPayIn.
+
+    The setup call sends `reference`, not `reference_number`: /tokens/charge calls this
+    field one thing and /tokens/authentication/setup calls it the other. With the wrong name
+    the call comes back 422 "Invalid signature".
+
+    The return URL and the setup reference go on the charge both or neither. They are
+    skipped when there is nowhere public to send the payer back to, and the example says so
+    on stderr.
+
+    The authentication fields are kept apart from the charge until it is sent, because the
+    signature covers the fields in the order GetPayIn documents them, and the device fields
+    come before these. Appending them to a charge that already carries these would sign a
+    different string, and every charge would come back 422 "Invalid signature".
+
+    `authentication_challenge` is asked for only when `GETPAYIN_REQUEST_3DS_CHALLENGE=1`,
+    because it is one more signed field. If token charges come back
+    `422 Invalid signature` with it on, turn it off. What it buys: without it the enrollment
+    states no preference, CyberSource defaults to "01", and the issuer takes the cheap
+    answer -- a frictionless pass, and a step-up nobody can try. The issuer may still
+    refuse: it is a request.
     """
     card_token = str(asked.get("card_token", "")).strip()
     public_base = str(asked.get("public_base", "")).strip().rstrip("/")
     reference = secrets.token_hex(8)
     state = secrets.token_urlsafe(16)
 
-    # `reference`, not `reference_number`: /tokens/charge calls this field one thing and
-    # /tokens/authentication/setup calls it the other. The signature covers the fields the
-    # endpoint validates, so a name it does not know is dropped before GetPayIn signs and
-    # the call comes back 422 "Invalid signature" -- which leaves the charge unauthenticated
-    # rather than refused, and the payer is never asked for a passcode.
     setup_status, setup = call_tokens(
         "tokens/authentication/setup",
         OrderedDict((("card_token", card_token), ("reference", reference))),
@@ -355,13 +373,8 @@ def charge_card(asked: dict, config: dict[str, str]) -> tuple[int, dict]:
         )
     )
 
-    # Both or neither: GetPayIn requires each with the other, and without them the issuer is
-    # never asked. Skipped when there is nowhere public to send the payer back to.
     authenticating = bool(public_base) and setup_status < 300 and setup.get("success")
 
-    # Said out loud, because the charge goes through either way: an unauthenticated charge
-    # is approved and settled, so the only thing that marks the difference is the passcode
-    # the payer was never shown, and nobody notices a prompt that did not appear.
     if not authenticating:
         sys.stderr.write(
             f"not authenticating: public_base={public_base or 'none'} "
@@ -369,11 +382,6 @@ def charge_card(asked: dict, config: dict[str, str]) -> tuple[int, dict]:
         )
 
     if authenticating:
-        # Kept apart from the charge until it is sent, because the signature is every field
-        # concatenated in the order GetPayIn declares them, and the device fields are
-        # declared before these three. Appending them to a charge that already carries
-        # these would sign a different string than the one GetPayIn rebuilds, and every
-        # charge would come back 422 "Invalid signature".
         authentication: "OrderedDict[str, str]" = OrderedDict(
             (
                 (
@@ -383,15 +391,6 @@ def charge_card(asked: dict, config: dict[str, str]) -> tuple[int, dict]:
             )
         )
 
-        # Asked for only when the environment says GetPayIn understands the field, because
-        # the signature covers every field sent: against a GetPayIn that does not validate
-        # this one, it is dropped before GetPayIn signs and every charge comes back 422
-        # "Invalid signature". Opt in with GETPAYIN_REQUEST_3DS_CHALLENGE=1 once the
-        # GetPayIn you use accepts `authentication_challenge`.
-        #
-        # What it buys: without it the enrollment states no preference, CyberSource
-        # defaults to "01", and the issuer takes the cheap answer -- a frictionless pass,
-        # and a step-up nobody can try. The issuer may still refuse: it is a request.
         if config.get("GETPAYIN_REQUEST_3DS_CHALLENGE") == "1":
             authentication["authentication_challenge"] = "mandate"
 
@@ -933,6 +932,12 @@ class Handler(BaseHTTPRequestHandler):
         can choose which file is opened. The file itself is read as it is found, symlink
         and all, so that it can live wherever you keep it -- the name is the only check,
         which is worth knowing if you carry this routing into a backend of your own.
+
+        A file that is there but unreadable -- the wrong owner is the usual reason -- is
+        answered with a 500. Without that the handler raises, the connection drops with no
+        status at all, and Apple Pay goes missing with nothing to say why, which is the whole
+        thing this route exists to stop. The reason goes to the log because it carries the
+        path, and this route answers before the key is asked for.
         """
         wanted = Path(self.path.split("?", 1)[0]).name
 
@@ -957,11 +962,6 @@ class Handler(BaseHTTPRequestHandler):
         try:
             encoded = association.read_bytes()
         except OSError as failure:
-            # A file that is there but unreadable -- the wrong owner is the usual reason.
-            # Without this the handler raises, the connection drops with no status at all,
-            # and Apple Pay goes missing with nothing to say why, which is the whole thing
-            # this route exists to stop. The reason goes to the log because it carries the
-            # path, and this route answers before the key is asked for.
             self.log_error("Could not read %s: %s", APPLE_PAY_ASSOCIATION, failure)
             self._send(500, {"error": f"{APPLE_PAY_ASSOCIATION} could not be read."})
 
@@ -997,7 +997,12 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, {"ok": True})
 
     def _charge(self, asked: dict) -> None:
-        """Charges a card this harness was told about, the way a real backend would."""
+        """Charges a card this harness was told about, the way a real backend would.
+
+        A challenge is an answer, not a failure: the app reads `challenge_url` and sends the
+        payer to their bank. Everything else carries GetPayIn's own verdict, because a refusal
+        flattened to 200 is what makes a declined charge look like a payment.
+        """
         try:
             status, answer = charge_card(asked, self.config)
         except Exception as failure:  # noqa: BLE001 - the app is told whatever went wrong
@@ -1005,9 +1010,6 @@ class Handler(BaseHTTPRequestHandler):
 
             return
 
-        # A challenge is an answer, not a failure: the app reads `challenge_url` and sends
-        # the payer to their bank. Everything else carries GetPayIn's own verdict, because a
-        # refusal flattened to 200 is what makes a declined charge look like a payment.
         self._send(200 if answer.get("challenge_url") or answer.get("success") else 422, answer)
 
     def _revoke(self, asked: dict) -> None:
@@ -1022,6 +1024,13 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, answer)
 
     def do_POST(self) -> None:  # noqa: N802 - the name the server calls
+        """Routes a POST: the app's `/charge` and `/revoke`, the issuer's return, or the webhook.
+
+        The issuer posts its answer rather than following a link, so the `/3ds/` return URL
+        has to take a POST as readily as a GET. Anything that is not `/init` or `/charge` is
+        treated as the webhook, because the URL on the integration is whatever the dashboard
+        was set to and this server would rather receive the card than be right about the path.
+        """
         length = int(self.headers.get("Content-Length") or 0)
         raw = self.rfile.read(length)
 
@@ -1042,8 +1051,6 @@ class Handler(BaseHTTPRequestHandler):
 
             return
 
-        # The issuer posts its answer rather than following a link, so the return URL has to
-        # take a POST as readily as a GET.
         if self.path.startswith("/3ds/"):
             self._send_to_app(
                 finish_authentication(self.path.split("?")[0].strip("/").split("/")[1])
@@ -1051,9 +1058,6 @@ class Handler(BaseHTTPRequestHandler):
 
             return
 
-        # Anything that is not /init or /charge is treated as the webhook, because the URL
-        # on the integration is whatever the dashboard was set to and this server would
-        # rather receive the card than be right about the path.
         if not self.path.startswith("/init") and self.path != "/":
             self._webhook(asked)
 
