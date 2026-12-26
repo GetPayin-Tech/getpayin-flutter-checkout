@@ -437,8 +437,8 @@ diagnostics. You do not need them for a normal integration.
 | `readReturnState(url)`                                                   | The `state` a link carries, or null for none, a repeated one, a look-alike name or a value the server never sends.                 |
 | `returnStateMatches(url, expected)`                                      | True when a link carries the `return_state` that was expected, or none was.                                                        |
 | `returnStatePattern`                                                     | What a `return_state` can be: 1 to 128 letters, digits, `-` and `_`.                                                               |
-| `readCardSave(url, {expectedInvoiceId, expectedReturnState})`            | The same link, read as a card save. Giving `expectedReturnState` throws `GetPayInConfigError`.                                     |
-| `cardSaveFromCheckout(result, {expectedInvoiceId, expectedReturnState})` | Reads a card save out of a `CheckoutResult`. Giving `expectedReturnState` throws the same.                                         |
+| `readCardSave(url, {expectedInvoiceId, expectedReturnState})`            | The same link, read as a card save. Its `expectedReturnState` is `Never?`: only `null` compiles.                                   |
+| `cardSaveFromCheckout(result, {expectedInvoiceId, expectedReturnState})` | Reads a card save out of a `CheckoutResult`. Its `expectedReturnState` is `Never?` too.                                            |
 | `resolveReturn(url, {expectedInvoiceId, expectedReturnState})`           | The same, bound to an invoice and a state. Both presentations use this.                                                            |
 | `matchesReturnUrl(url, returnUrl)`                                       | True when `url` is the return link, whatever its query.                                                                            |
 | `cancelledResult([message])`                                             | The result a payer who closed the checkout gets.                                                                                   |

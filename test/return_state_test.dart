@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getpayin_checkout/getpayin_checkout.dart';
+import 'package:getpayin_checkout/src/card_save.dart' show refuseReturnState;
 import 'package:getpayin_checkout/src/core/return_url.dart'
     show returnLinkAnswers, settlePaidClaim;
 import 'package:getpayin_checkout/src/core/validate.dart';
@@ -386,30 +387,37 @@ void main() {
   group('a card save given a state', () {
     final saved = returnLink('success=1&invoice_id=4512&invoice_status=VOIDED');
 
-    test('is refused by readCardSave, which never sees a state to match', () {
+    test('is refused by the check both readers run', () {
       expect(
-        () => readCardSave('$saved&state=$_state',
-            expectedInvoiceId: 4512, expectedReturnState: _state),
+        () => refuseReturnState(_state),
         throwsA(isA<GetPayInConfigError>()),
+      );
+      expect(() => refuseReturnState(null), returnsNormally);
+    });
+
+    test('does not compile for readCardSave, and a dynamic call fails its type',
+        () {
+      expect(
+        () => Function.apply(
+          readCardSave,
+          <Object?>[saved],
+          <Symbol, Object?>{#expectedReturnState: _state},
+        ),
+        throwsA(isA<TypeError>()),
       );
     });
 
-    test('is refused by cardSaveFromCheckout as well', () {
+    test('does not compile for cardSaveFromCheckout either', () {
       final checkout =
           CheckoutResult(status: CheckoutStatus.paid, returnUrl: saved);
 
       expect(
-        () => cardSaveFromCheckout(checkout,
-            expectedInvoiceId: 4512, expectedReturnState: _state),
-        throwsA(isA<GetPayInConfigError>()),
-      );
-    });
-
-    test('is refused even when the checkout was cancelled or had no link', () {
-      expect(
-        () => cardSaveFromCheckout(cancelledResult('closed'),
-            expectedReturnState: _state),
-        throwsA(isA<GetPayInConfigError>()),
+        () => Function.apply(
+          cardSaveFromCheckout,
+          <Object?>[checkout],
+          <Symbol, Object?>{#expectedReturnState: _state},
+        ),
+        throwsA(isA<TypeError>()),
       );
     });
 

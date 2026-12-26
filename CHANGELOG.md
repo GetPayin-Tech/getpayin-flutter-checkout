@@ -55,10 +55,6 @@ for the payment sheet, make a new copy with `tool/write_fields_page.dart` (or ta
   `CheckoutResult` compares it. `FieldsReady` has an optional `pageVersion`, `FieldsPayment`
   an optional `pending`, and `resultFromPayment`, `returnLinkAnswers`, `settlePaidClaim`
   and `resolveReturn` take the state too.
-- `readCardSave` and `cardSaveFromCheckout` throw `GetPayInConfigError` when given an
-  `expectedReturnState`, as `saveCard` does: a card save's return link never carries a
-  `state`, so every save read against one would have come back `notSaved` with
-  `wrongReturnState`.
 
 ### Added
 
@@ -71,6 +67,10 @@ for the payment sheet, make a new copy with `tool/write_fields_page.dart` (or ta
   `returnStatePattern` come with it. `saveCard` refuses it with `GetPayInConfigError`:
   `tokens/init` takes no `return_state`, so a card save's return link never carries a
   `state`.
+- `readCardSave` and `cardSaveFromCheckout` take an `expectedReturnState` typed `Never?`, so
+  only `null` compiles. A card save's return link never carries a `state`, so every save read
+  against one would have come back `notSaved` with `wrongReturnState`; `saveCard` refuses it
+  with `GetPayInConfigError` for the same reason.
 - `externalReference` on `CheckoutResult` and `CardSaveResult`: the `external_reference` the
   return link carried, for information only. The app cannot check a signature, so your server
   verifies the link and acts only on the values that returns.

@@ -102,7 +102,12 @@ const String _wrongInvoiceMessage =
 ///
 /// `tokens/init` takes no `return_state`, so the return link of a card save never carries a
 /// `state`, and a save read against one would always come back `notSaved`.
-void _refuseReturnState(String? expectedReturnState) {
+///
+/// [readCardSave] and [cardSaveFromCheckout] type the parameter `Never?`, so a value does
+/// not compile there, and a dynamic call fails the type check before it gets here. The check
+/// stays as a second line, and takes [Object] and is public so a test can reach it. It is
+/// not exported from the package.
+void refuseReturnState(Object? expectedReturnState) {
   if (expectedReturnState != null) {
     throw const GetPayInConfigError(_noReturnStateMessage);
   }
@@ -117,13 +122,14 @@ void _refuseReturnState(String? expectedReturnState) {
 /// unpaid, so the state of the verification is reported rather than held against it.
 ///
 /// There is no expected return state to hold the link to: the return link of a card save
-/// never carries one, so giving [expectedReturnState] throws [GetPayInConfigError].
+/// never carries one, so [expectedReturnState] can only be null: the type is `Never?`, and a
+/// value does not compile.
 CardSaveResult readCardSave(
   String url, {
   Object? expectedInvoiceId,
-  String? expectedReturnState,
+  Never? expectedReturnState,
 }) {
-  _refuseReturnState(expectedReturnState);
+  refuseReturnState(expectedReturnState);
 
   final claim = readReturnClaim(url);
 
@@ -176,13 +182,13 @@ CardSaveResult readCardSave(
 /// A checkout that went with no link and nobody able to confirm it keeps its
 /// [CheckoutResultCode.outcomeUnknown]: the card may have been saved, which is not a bug.
 ///
-/// Giving [expectedReturnState] throws [GetPayInConfigError], as it does for [readCardSave].
+/// [expectedReturnState] can only be null, as it can for [readCardSave].
 CardSaveResult cardSaveFromCheckout(
   CheckoutResult checkout, {
   Object? expectedInvoiceId,
-  String? expectedReturnState,
+  Never? expectedReturnState,
 }) {
-  _refuseReturnState(expectedReturnState);
+  refuseReturnState(expectedReturnState);
 
   if (checkout.status == CheckoutStatus.cancelled) {
     return CardSaveResult(
