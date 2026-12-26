@@ -79,10 +79,6 @@ for the payment sheet, make a new copy with `tool/write_fields_page.dart` (or ta
 
 ### Changed
 
-- `GetPayInCheckout.busy` stays true, and a new checkout or sheet throws
-  `GetPayInSessionBusyError`, while a challenge checkout lent to a saved card's charge is
-  still open after the payment sheet has closed. A second challenge is refused while the
-  first is open.
 - `doc/paylink-fields.html` forwards `pending` on a charge, states its version, and marks a
   held wallet charge, a paused merchant and its version on its own address.
 - The documentation lists every field of the return link and which of them are signed, says
