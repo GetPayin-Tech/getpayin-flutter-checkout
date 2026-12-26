@@ -76,9 +76,18 @@ for the payment sheet, make a new copy with `tool/write_fields_page.dart` (or ta
   verifies the link and acts only on the values that returns.
 - `paymentPending` and `cardPaymentsPaused` on `PaymentSheetStrings`, the sheet's words for a
   held payment and for paused card payments.
+- `WalletSurface.onChargingUnversioned`, called right after `onCharging` when the wallet
+  page marked its charge before it had stated any version. A page that old reads a held
+  payment as a decline, so report any answer from that surface other than paid as
+  `outcomeUnknown` and never offer the wallet again. A custom layout without it offers that
+  page's decline as a retry. `GetPayInPaymentSheet` handles it already.
 
 ### Changed
 
+- `GetPayInCheckout.busy` stays true, and a new checkout or sheet throws
+  `GetPayInSessionBusyError`, while a challenge checkout lent to a saved card's charge is
+  still open after the payment sheet has closed. A second challenge is refused while the
+  first is open.
 - `doc/paylink-fields.html` forwards `pending` on a charge, states its version, and marks a
   held wallet charge, a paused merchant and its version on its own address.
 - The documentation lists every field of the return link and which of them are signed, says
