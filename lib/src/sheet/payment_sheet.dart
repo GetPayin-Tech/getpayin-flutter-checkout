@@ -1075,9 +1075,24 @@ class _GetPayInPaymentSheetState extends State<GetPayInPaymentSheet> {
       );
 
   /// Takes the wallet page's word that card payments are paused for this merchant.
-  void _onWalletPaused() => _onWalletFailure(
-        const FieldsError(failure: FieldsFailure.cardAcceptancePaused),
-      );
+  ///
+  /// A paused merchant is refused before any charge, so a paused answer after the wallet's
+  /// charge mark still means nothing was charged. The charge mark and the wait for the wallet's answer are over with it, and the
+  /// sheet ends as paused rather than unconfirmed.
+  void _onWalletPaused() {
+    if (_finished) {
+      return;
+    }
+
+    _walletRelease?.cancel();
+    setState(() {
+      _walletCharging = false;
+      _walletUnanswered = false;
+    });
+    _onWalletFailure(
+      const FieldsError(failure: FieldsFailure.cardAcceptancePaused),
+    );
+  }
 
   /// Holds the sheet still once the wallet page says its charge is out.
   ///

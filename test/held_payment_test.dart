@@ -378,6 +378,66 @@ void main() {
 
       expect((await pending).code, CheckoutResultCode.cardAcceptancePaused);
     });
+
+    Future<void> openTheWallet(WidgetTester tester) async {
+      await tester.tapAt(tester.getCenter(find.byType(WalletSurface)));
+      await tester.pump();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await tester.pump();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+    }
+
+    testWidgets('ends as paused after the wallet was opened and never answered',
+        (tester) async {
+      final pending = await openSheet(tester, configuration());
+
+      await openTheWallet(tester);
+      walletSurface().changeUrl(page(walletPausedFragment));
+      await pumpFrames(tester);
+
+      expect((await pending).code, CheckoutResultCode.cardAcceptancePaused);
+    });
+
+    testWidgets(
+        "ends as paused after the wallet's charge mark, which the "
+        'refusal came before', (tester) async {
+      final pending = await openSheet(tester, configuration());
+      final wallet = walletSurface();
+
+      wallet.changeUrl(page(walletChargingFragment));
+      await pumpFrames(tester);
+      wallet.changeUrl(page(walletPausedFragment));
+      await pumpFrames(tester);
+
+      expect((await pending).code, CheckoutResultCode.cardAcceptancePaused);
+    });
+
+    testWidgets('ends as paused after the charge mark of an opened wallet',
+        (tester) async {
+      final pending = await openSheet(tester, configuration());
+      final wallet = walletSurface();
+
+      await openTheWallet(tester);
+      wallet.changeUrl(page(walletChargingFragment));
+      await pumpFrames(tester);
+      wallet.changeUrl(page(walletPausedFragment));
+      await pumpFrames(tester);
+
+      expect((await pending).code, CheckoutResultCode.cardAcceptancePaused);
+    });
+
+    testWidgets(
+        'starts no timer when a page finishes after the surface '
+        'has gone', (tester) async {
+      final pending = await openSheet(tester, configuration());
+      final wallet = walletSurface();
+
+      wallet.changeUrl(page(walletPausedFragment));
+      await pumpFrames(tester);
+      await pending;
+      wallet.finishLoading();
+    });
   });
 
   group('after a wallet the payer opened that never answered', () {

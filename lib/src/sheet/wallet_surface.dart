@@ -245,7 +245,7 @@ class _WalletSurfaceState extends State<WalletSurface> {
   /// The first load starts the wait for the page's version, once however many times the page
   /// loads.
   void _pageFinished() {
-    if (_pageUp) {
+    if (_stopped || _pageUp) {
       return;
     }
 
@@ -283,10 +283,12 @@ class _WalletSurfaceState extends State<WalletSurface> {
     widget.onOutdated?.call();
   }
 
-  /// Tells the host card payments are paused, once, while the surface is up and nothing was
-  /// charged.
+  /// Tells the host card payments are paused, once, while the surface is up.
+  ///
+  /// Also after the page marked its charge: a paused merchant is refused before any
+  /// charge, so the mark came ahead of a charge that was refused. Marks are read only from the registered origin.
   void _paused() {
-    if (_stopped || _chargingNoticed || _pausedNoticed) {
+    if (_stopped || _pausedNoticed) {
       return;
     }
 
