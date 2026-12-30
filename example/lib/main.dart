@@ -186,15 +186,15 @@ class _CheckoutPageState extends State<CheckoutPage> {
   /// The cards the dev server has been told about, for the sheet to offer.
   ///
   /// They come from the server because that is where the token is: a vaulted card is
-  /// charged with the hash token, so the app only ever learns the four digits and hands an
-  /// id back when the payer picks one.
+  /// charged with the hash token, so the app only ever learns the four digits and an id the
+  /// server made up, and hands that id back when the payer picks the card.
   List<SavedCard> _cards = const <SavedCard>[];
 
   /// True until the first answer from the server, so the list can be drawn as it will be
   /// rather than as an empty state that is about to be contradicted.
   bool _cardsLoading = true;
 
-  /// The token being removed, so that card alone shows it rather than the whole screen.
+  /// The id of the card being removed, so that card alone shows it rather than the whole screen.
   String? _removing;
 
   /// What every call to the test server carries.
@@ -255,7 +255,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
   /// One saved card, as the sheet wants it.
   SavedCard _cardFrom(Map<String, Object?> stored) {
     return SavedCard(
-      id: '${stored['card_token']}',
+      id: '${stored['id']}',
       last4: '${stored['last4'] ?? ''}',
       brand: _brandFrom('${stored['brand'] ?? ''}'),
       expiryMonth: int.tryParse('${stored['expiry_month'] ?? ''}'),
@@ -280,8 +280,9 @@ class _CheckoutPageState extends State<CheckoutPage> {
   ///
   /// A payer removing a saved card is `POST /api/v2/integration/tokens/revoke`, signed
   /// with the hash token, so it goes the same way a charge does: the app knows four digits
-  /// and an id, and the server knows the token. The list is read again afterwards rather
-  /// than edited here, so what the screen shows is what the server still holds.
+  /// and a card id the server made up, sent as `card_id`, and the server keeps which token
+  /// that id stands for. The list is read again afterwards rather than edited here, so what
+  /// the screen shows is what the server still holds.
   Future<void> _revokeSaved(SavedCard card) async {
     if (!await _confirmRemoval(card)) {
       return;
@@ -295,7 +296,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
           .post(
             Uri.parse('${_server.text.trim()}/revoke'),
             headers: _serverHeaders,
-            body: jsonEncode(<String, Object?>{'card_token': card.id}),
+            body: jsonEncode(<String, Object?>{'card_id': card.id}),
           )
           .timeout(const Duration(seconds: 20));
 
@@ -371,7 +372,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
       Uri.parse('${_server.text.trim()}/charge'),
       headers: _serverHeaders,
       body: jsonEncode(<String, Object?>{
-        'card_token': card.id,
+        'card_id': card.id,
         'amount': _amount.text.trim(),
         'currency': _currency,
         'title': _title.text.trim(),

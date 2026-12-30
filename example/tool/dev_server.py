@@ -217,12 +217,110 @@ def read_cards() -> list[dict]:
 
 
 def remember_card(card: dict) -> None:
-    """Keeps one card, replacing any earlier record of the same token."""
+    """Keeps one card, replacing any earlier record of the same token.
+
+    Each card carries an `id` of its own, random and kept here: it is the only name for the
+    card that the app ever sees. A card kept again keeps the id it already had.
+    """
+    earlier = [c for c in read_cards() if c.get("card_token") == card.get("card_token")]
     kept = [c for c in read_cards() if c.get("card_token") != card.get("card_token")]
+    card = {**card, "id": (earlier[0].get("id") if earlier else None) or new_card_id()}
 
     CARDS.parent.mkdir(parents=True, exist_ok=True)
     CARDS.write_text(json.dumps([card] + kept, indent=2))
     CARDS.chmod(0o600)
+
+
+def new_card_id() -> str:
+    """A random name for one card, which says nothing about its token."""
+    return secrets.token_urlsafe(12)
+
+
+def cards_for_app() -> list[dict]:
+    """The cards as the app may see them: an id and the card's face, never the token.
+
+    A record written before cards had ids is given one here and saved, so the map from id to
+    token stays on this server.
+    """
+    cards = read_cards()
+
+    if any(not c.get("id") for c in cards):
+        cards = [{**c, "id": c.get("id") or new_card_id()} for c in cards]
+        CARDS.parent.mkdir(parents=True, exist_ok=True)
+        CARDS.write_text(json.dumps(cards, indent=2))
+        CARDS.chmod(0o600)
+
+    return [{k: v for k, v in c.items() if k != "card_token"} for c in cards]
+
+
+def token_for_card(card_id: str) -> str | None:
+    """The token behind an id the app sent, or None when this server holds no such card."""
+    if not card_id:
+        return None
+
+    cards_for_app()
+
+    for card in read_cards():
+        if card.get("id") == card_id and card.get("card_token"):
+            return str(card["card_token"])
+
+    return None
+
+
+# The fields a webhook's `signature_v2` does not cover, besides the signatures themselves. The
+# event name is signed along with the rest.
+WEBHOOK_UNSIGNED = (
+    "event",
+    "event_triggered_at",
+    "timezone",
+    "auth_code",
+    "refund_amount",
+    "refund_currency",
+    "signature",
+    "signature_v2",
+)
+
+
+def signature_text(value: object) -> str:
+    """One value as `signature_v2` writes it: null is empty, booleans are 1 and 0."""
+    if value is None:
+        text = ""
+    elif isinstance(value, bool):
+        text = "1" if value else "0"
+    elif isinstance(value, float) and value.is_integer():
+        text = str(int(value))
+    else:
+        text = str(value)
+
+    return text.replace("\\", "\\\\").replace("\n", "\\n").replace("\r", "\\r")
+
+
+def webhook_signature_v2(payload: dict, hash_token: str) -> str:
+    """The `signature_v2` a webhook should carry, under the `webhook` context.
+
+    The text signed is the context on a line, then `field=value` lines in ascending field
+    order, for every field except those in [WEBHOOK_UNSIGNED], with the event name added. The
+    result is HMAC-SHA256 under the hash token, in base64.
+    """
+    signed = {k: v for k, v in payload.items() if k not in WEBHOOK_UNSIGNED}
+    signed["event"] = payload.get("event")
+    lines = ["webhook"] + [f"{k}={signature_text(signed[k])}" for k in sorted(signed)]
+    digest = hmac.new(hash_token.encode(), "\n".join(lines).encode(), hashlib.sha256).digest()
+
+    return base64.b64encode(digest).decode()
+
+
+def webhook_is_card_saved(payload: dict, hash_token: str) -> bool:
+    """True for a `card_token.created` webhook whose `signature_v2` verifies."""
+    given = payload.get("signature_v2")
+
+    if payload.get("event") != "card_token.created" or not isinstance(given, str) or not given:
+        return False
+
+    if any(isinstance(v, (dict, list)) for v in payload.values()):
+        return False
+
+    return hmac.compare_digest(webhook_signature_v2(payload, hash_token).encode(), given.encode())
 
 
 def forget_card(token: str) -> None:
@@ -347,7 +445,11 @@ def charge_card(asked: dict, config: dict[str, str]) -> tuple[int, dict]:
     answer -- a frictionless pass, and a step-up nobody can try. The issuer may still
     refuse: it is a request.
     """
-    card_token = str(asked.get("card_token", "")).strip()
+    card_token = token_for_card(str(asked.get("card_id", "")).strip())
+
+    if card_token is None:
+        return 422, {"success": False, "message": "This server holds no card with that id."}
+
     public_base = str(asked.get("public_base", "")).strip().rstrip("/")
     reference = secrets.token_hex(8)
     state = secrets.token_urlsafe(16)
@@ -519,14 +621,18 @@ def revoke_card(asked: dict, config: dict[str, str]) -> dict:
     the same way for a token it no longer holds as for one it has just taken away, so a
     store left out of step can be cleared by asking again.
     """
-    token = str(asked.get("card_token", "")).strip()
+    token = token_for_card(str(asked.get("card_id", "")).strip())
+
+    if token is None:
+        return {"success": False, "message": "This server holds no card with that id."}
+
     status, answer = call_tokens(
         "tokens/revoke", OrderedDict((("card_token", token),)), config
     )
 
     if status < 300 and answer.get("success"):
         forget_card(token)
-        print(f"Revoked card token {token}")
+        print(f"Revoked card token ending {token[-4:]}")
 
     return answer
 
@@ -827,7 +933,7 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         if self.path.startswith("/cards"):
-            self._send(200, {"cards": read_cards()})
+            self._send(200, {"cards": cards_for_app()})
 
             return
 
@@ -971,10 +1077,19 @@ class Handler(BaseHTTPRequestHandler):
     def _webhook(self, asked: dict) -> None:
         """Keeps the card a `card_token.created` webhook delivers.
 
+        A card is kept only from a webhook whose `signature_v2` verifies under the `webhook`
+        context and whose event is `card_token.created`. Anything else is answered and
+        dropped.
+
         The token itself only ever arrives here. It never reaches the app and never should:
         a vaulted card is charged with the hash token, which is what makes this a server.
         """
-        data = asked.get("data") if isinstance(asked.get("data"), dict) else asked
+        if not webhook_is_card_saved(asked, self.config["GETPAYIN_HASH_TOKEN"]):
+            self._send(200, {"ok": True})
+
+            return
+
+        data = asked
 
         if data.get("card_token"):
             remember_card(

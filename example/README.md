@@ -114,12 +114,16 @@ payment will work and the app will never hear about it.
 Tick **Save my card for future payments** and the card is saved from the same
 authorization. The token itself never reaches the app: GetPayIn sends it to the integration's
 **Webhook URL** as `card_token.created`, so point that at this server — any path will do,
-it treats every POST that is not `/init`, `/charge` or `/revoke` as the webhook — and it keeps what
-arrives in `~/.config/getpayin/dev-cards.json`.
+it treats every POST that is not `/init`, `/charge` or `/revoke` as the webhook. It keeps a card
+only from a webhook whose `signature_v2` verifies under the `webhook` context and whose event is
+`card_token.created`, and it writes the card to `~/.config/getpayin/dev-cards.json`.
 
-The next payment then offers that card on the sheet. Picking it calls `/charge` here, which
-signs `tokens/charge` with the hash token and answers. The payer types nothing and the app
-never sees the token, which is the whole point of a vaulted card.
+The server gives each card a random id and keeps which token the id stands for. The app is
+sent only that id and the card's last four digits, never the token. The next payment then
+offers that card on the sheet. Picking it calls `/charge` here with the card's `card_id`, and
+the server looks up the token, signs `tokens/charge` with the hash token and answers. The payer
+types nothing and the app never sees the token, which is the whole point of a vaulted card. The
+server prints only the last four characters of a token.
 
 The charge asks the issuer to authenticate the payer, which takes four calls and three
 stops in the payer's browser. `tokens/authentication/setup` answers with a page to load and
@@ -166,9 +170,9 @@ charge and is sent back to its own scheme instead, because a link to an app the 
 not have goes nowhere at all.
 
 A card the payer no longer wants is removed the same way it is charged: the screen lists
-every card this server is holding, **Remove** posts the token to `/revoke` here, and that
-signs `tokens/revoke` with the hash token and forgets the card once GetPayIn has taken it
-away. Asking twice is harmless -- a token GetPayIn no longer holds is answered like one it
+every card this server is holding, **Remove** posts the card's `card_id` to `/revoke` here, and
+the server looks up the token, signs `tokens/revoke` with the hash token and forgets the card
+once GetPayIn has taken it away. Asking twice is harmless -- a token GetPayIn no longer holds is answered like one it
 has just revoked -- so a list left out of step is cleared by asking again.
 
 This server also serves the fields page at `/paylink-fields.html`, pointed at whichever
