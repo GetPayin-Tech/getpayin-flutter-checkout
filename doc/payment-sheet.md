@@ -138,6 +138,7 @@ if (session == null) {
     OpenCheckoutOptions(
       returnUrl: 'myapp://payment-return',
       expectedInvoiceId: payment.invoiceId,
+      expectedReturnState: payment.returnState,
     ),
   );
 }
@@ -149,6 +150,7 @@ final result = await GetPayInPaymentSheet.show(
     fieldsPageUrl: 'https://shop.example.com/paylink-fields.html',
     returnUrl: 'myapp://payment-return',
     expectedInvoiceId: session.invoiceId,
+    expectedReturnState: payment.returnState,
     amountLabel: r'$97.42',
     wallets: const [PaymentWallet.applePay, PaymentWallet.googlePay],
     savedCards: cards,
@@ -157,7 +159,7 @@ final result = await GetPayInPaymentSheet.show(
 );
 
 if (result.status == CheckoutStatus.paid) {
-  await myApi.confirmPayment(result.invoiceId);
+  await myApi.confirmPayment(payment.invoiceId);
 }
 ```
 

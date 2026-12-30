@@ -32,7 +32,7 @@ Future<void> pay(Order order) async {
 
   switch (result.status) {
     case CheckoutStatus.paid:
-      await myApi.confirmPayment(result.invoiceId);
+      await myApi.confirmPayment(payment.invoiceId);
     case CheckoutStatus.notPaid:
       if (result.code != null) {
         await myApi.checkInvoice(payment.invoiceId);
@@ -121,11 +121,19 @@ Confirm with the `invoice.paid` webhook on your server before you deliver. Deliv
 when the verified webhook also says `success` and `PAID`, and the invoice is one you
 created.
 
-Verified means its `signature` checks out: recompute it on your server with your hash token
-and compare the two in constant time, before you act on anything else in the webhook.
-GetPayIn's integration guide, served at `/docs/payment_integration/` on your GetPayIn host,
-says which fields the signature covers for each event. The example app's test server does
-not check webhooks: it is for trying the package, never for production.
+On your server, for each webhook:
+
+1. Verify `signature_v2` under the `webhook` context: recompute it with your hash token and
+   compare the two in constant time, before you act on anything else in the webhook.
+   GetPayIn's integration guide, served at `/docs/payment_integration/` on your GetPayIn
+   host, says which fields the signature covers.
+2. Require the event name you expect, such as `invoice.paid`, and ignore any other.
+3. Find the order from your own records by the invoice id. Use the invoice id your server
+   created for the order, and never an id the app sent.
+4. Ignore a duplicate. A webhook can arrive more than once, so deliver an order only once.
+
+The example app's test server keeps a saved card only from a `card_token.created` webhook
+that passes the first two checks. It is for trying the package, never for production.
 
 If your app is closed while a checkout is open, by the payer or by the phone, the return
 link starts it again and the package drops that link on purpose: no checkout is waiting for
@@ -226,7 +234,9 @@ class CheckoutPage extends StatelessWidget {
         expectedInvoiceId: payment.invoiceId,
         onComplete: (result) => Navigator.of(context).pop(result),
         onLoadError: (message, detail) {
-          debugPrint('GetPayIn checkout: $detail');
+          if (kDebugMode) {
+            debugPrint('GetPayIn checkout: $detail');
+          }
           showMessage(message);
         },
       ),

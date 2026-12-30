@@ -65,8 +65,10 @@ Then take a payment.
 ///
 /// `createPayment` is your own server calling `POST /api/v2/integration/init`, which hands
 /// back `checkout_url` and the invoice id. `returnUrl` has to match the integration's
-/// Mobile App Return Scheme, `expectedInvoiceId` ties the result to this checkout, and
-/// `googlePayInApp` stays false until Google has approved the app.
+/// Mobile App Return Scheme, `expectedInvoiceId` ties the result to this checkout,
+/// `expectedReturnState` is the `return_state` your server sent on `/init`, and
+/// `googlePayInApp` stays false until Google has approved the app. The order is confirmed on
+/// your server with the invoice id your server created.
 Future<void> pay(Order order) async {
   final payment = await myApi.createPayment(order);
 
@@ -75,12 +77,13 @@ Future<void> pay(Order order) async {
     OpenCheckoutOptions(
       returnUrl: 'myapp://payment-return',
       expectedInvoiceId: payment.invoiceId,
+      expectedReturnState: payment.returnState,
       googlePayInApp: false,
     ),
   );
 
   if (result.status == CheckoutStatus.paid) {
-    await myApi.confirmPayment(result.invoiceId);
+    await myApi.confirmPayment(payment.invoiceId);
   }
 }
 ```

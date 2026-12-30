@@ -96,7 +96,7 @@ out.
 
 Check that the `checkoutUrl` your server returned is reachable from the device, and that the
 link has not expired. The `detail` argument to `onLoadError` names the cause; the provider
-writes it with `debugPrint`, prefixed `GetPayIn checkout:`.
+writes it with `debugPrint` in debug builds only, prefixed `GetPayIn checkout:`.
 
 ## The card box shows a tunnel or gateway page instead of card fields
 

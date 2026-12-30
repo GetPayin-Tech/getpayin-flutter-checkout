@@ -49,7 +49,8 @@ Then take a payment:
 /// Takes one payment.
 ///
 /// `createPayment` is the integrator's own server calling `POST /v2/integration/init`.
-/// `googlePayInApp` stays false until Google has approved the app.
+/// `googlePayInApp` stays false until Google has approved the app. `returnState` is the
+/// `return_state` your server sent on `/init`.
 Future<void> pay(Order order) async {
   final payment = await myApi.createPayment(order);
 
@@ -58,12 +59,13 @@ Future<void> pay(Order order) async {
     OpenCheckoutOptions(
       returnUrl: 'myapp://payment-return',
       expectedInvoiceId: payment.invoiceId,
+      expectedReturnState: payment.returnState,
       googlePayInApp: false,
     ),
   );
 
   if (result.status == CheckoutStatus.paid) {
-    await myApi.confirmPayment(result.invoiceId);
+    await myApi.confirmPayment(payment.invoiceId);
   }
 }
 ```
