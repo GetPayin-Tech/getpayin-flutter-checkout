@@ -163,6 +163,16 @@ class CardFieldsController extends ChangeNotifier {
       return;
     }
 
+    if (!await _pageIsOnOrigin()) {
+      _pageNotLoaded(_wrongAddressMessage);
+
+      return;
+    }
+
+    if (_disposed || isCharging || isAuthenticating) {
+      return;
+    }
+
     _attempt = _newCode();
     _apply(
       _snapshot
@@ -254,7 +264,7 @@ class CardFieldsController extends ChangeNotifier {
         NavigationDelegate(
           onNavigationRequest: _judge,
           onPageStarted: (_) => _pageLoading(),
-          onPageFinished: (_) => unawaited(_start()),
+          onPageFinished: (address) => unawaited(_start(address)),
           onWebResourceError: _onLoadError,
           onHttpError: _onHttpError,
         ),
@@ -385,7 +395,8 @@ class CardFieldsController extends ChangeNotifier {
     _apply(const CardFieldsSnapshot());
   }
 
-  /// Starts the fields, every time the page finishes loading.
+  /// Starts the fields, every time the page finishes loading, if [address] is on the
+  /// session's origin.
   ///
   /// Every time, because a page that loads again has no fields until it is started, and a
   /// box that skipped it would offer Pay on a page that can no longer take it. A page that
@@ -394,7 +405,13 @@ class CardFieldsController extends ChangeNotifier {
   /// The command answers whether the page has the card page's script at all. An address
   /// that served some other page, such as an error page, which iOS reports with no address
   /// on it, has none, and is a page that did not load whatever its status said.
-  Future<void> _start() async {
+  Future<void> _start(String address) async {
+    if (!session.servesFrom(address)) {
+      _pageNotLoaded(_wrongAddressMessage);
+
+      return;
+    }
+
     final Object answer;
 
     try {
@@ -409,6 +426,25 @@ class CardFieldsController extends ChangeNotifier {
       _pageNotLoaded(
         'The card page address served a page without the card page script.',
       );
+    }
+  }
+
+  /// What the box says when the page it holds is not on the session's origin.
+  static const String _wrongAddressMessage =
+      'The card page address is not served from the registered origin.';
+
+  /// True when the address the web view holds now is on the session's origin.
+  ///
+  /// Asked of the web view each time rather than remembered: the box starts, and takes a
+  /// payment, only on a page served from the origin the session was issued for. An address
+  /// the web view cannot report counts as not on it.
+  Future<bool> _pageIsOnOrigin() async {
+    try {
+      final address = await _webView.currentUrl();
+
+      return address != null && session.servesFrom(address);
+    } catch (_) {
+      return false;
     }
   }
 

@@ -80,6 +80,12 @@ class CheckoutNavigationHandler {
 
   bool _completed = false;
 
+  /// Whether a return link that reported a payment (`success=1`) has been passed over.
+  ///
+  /// Once it has, a paid result for this checkout is reported as not paid with
+  /// [CheckoutResultCode.outcomeUnknown], for your server to confirm.
+  bool _passedOverPayment = false;
+
   /// Answers the web view's navigation delegate: true to let the navigation happen.
   ///
   /// False stops it, either because something other than the web view is handling it or
@@ -107,16 +113,19 @@ class CheckoutNavigationHandler {
           );
         }
 
+        _passedOverPayment =
+            _passedOverPayment || returnLinkReportsPayment(request.url);
         onPassedOver?.call();
       } else if (!_completed) {
         _completed = true;
-        onComplete(
-          resolveReturn(
-            request.url,
-            expectedInvoiceId: expectedInvoiceId,
-            expectedReturnState: expectedReturnState,
-          ),
+
+        final result = resolveReturn(
+          request.url,
+          expectedInvoiceId: expectedInvoiceId,
+          expectedReturnState: expectedReturnState,
         );
+
+        onComplete(_passedOverPayment ? unconfirmedIfPaid(result) : result);
       } else if (kDebugMode) {
         debugPrint(
           'GetPayIn: dropped a second return link; the checkout had already ended',

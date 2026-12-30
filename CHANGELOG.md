@@ -95,6 +95,16 @@ for the payment sheet, make a new copy with `tool/write_fields_page.dart` (or ta
   `tokenization_consent_text` on `/init`, calls the consent wording GetPayIn's own,
   and explains what `expectedReturnState` does and does not protect against.
 
+### Fixed
+
+- Once a checkout has passed over a return link that says `success=1`, any later paid
+  result is reported as `notPaid` with `outcomeUnknown`, so your server confirms the
+  invoice. This covers the in-app checkout view, `GetPayInCheckout.open`, the browser
+  sheet and the wallet button.
+- The card box starts only after the card page's address is on the origin of the session,
+  and checks the address again before it takes a payment. A page on another address ends
+  the box the same way a page that did not load does.
+
 ## 0.2.1
 
 The card page, `doc/paylink-fields.html`, changed in this version. If you host it for the

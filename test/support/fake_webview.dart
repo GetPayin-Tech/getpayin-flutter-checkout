@@ -60,7 +60,9 @@ class FakeWebViewPlatform extends WebViewPlatform {
   }
 
   /// Reports that the page finished loading.
-  void finishLoading() => delegate?.onPageFinished?.call('');
+  void finishLoading() => delegate?.onPageFinished?.call(
+        controllers.lastOrNull?.reportedAddress ?? '',
+      );
 
   /// Reports that the page itself could not be loaded, with the platform's [errorCode].
   void failLoading({int errorCode = -1}) => delegate?.onWebResourceError?.call(
@@ -230,7 +232,7 @@ class FakeWebViewController extends PlatformWebViewController {
           'This web view has no delegate listening for page events.');
     }
 
-    onPageFinished(loaded.lastOrNull.toString());
+    onPageFinished(reportedAddress);
   }
 
   /// Reports that this controller's page changed its own address without loading a page.
@@ -272,6 +274,20 @@ class FakeWebViewController extends PlatformWebViewController {
   /// What a script run for its result answers, as the card page's start does: true when the
   /// page has its script. Set to false for an address that served some other page.
   Object startAnswer = true;
+
+  /// The address this page reports having, or null to report the last page it was asked to
+  /// load. Set to an address, or to [noAddress], to have it report that instead.
+  String? address;
+
+  /// Set to have the page report no address at all, as an error page does on iOS.
+  bool noAddress = false;
+
+  /// The address this page reports, or an empty one when it has none.
+  String get reportedAddress =>
+      noAddress ? '' : address ?? loaded.lastOrNull?.toString() ?? '';
+
+  @override
+  Future<String?> currentUrl() async => noAddress ? null : reportedAddress;
 
   @override
   Future<Object> runJavaScriptReturningResult(String javaScript) async {

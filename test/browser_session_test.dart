@@ -99,7 +99,7 @@ void main() {
         () async {
       final phone = FakePhone(
         onOpened: (phone) {
-          phone.deliver(returnLink('success=1&invoice_id=INV-OTHER'));
+          phone.deliver(returnLink('success=0&invoice_id=INV-OTHER'));
           phone.deliver(
             returnLink('success=1&invoice_id=INV-REAL&invoice_status=PAID'),
           );
@@ -120,7 +120,7 @@ void main() {
       final phone = FakePhone(
         onOpened: (phone) {
           phone.deliver(
-            returnLink('success=1&invoice_id=INV-OTHER&invoice_status=PAID'),
+            returnLink('success=0&invoice_id=INV-OTHER&invoice_status=UNPAID'),
           );
           phone.deliver(
             returnLink('success=1&invoice_id=4512&invoice_status=PAID'),
@@ -168,6 +168,41 @@ void main() {
       );
       expect(result.code, CheckoutResultCode.outcomeUnknown);
       expect(result.invoiceId, isNull);
+    });
+
+    test('reports a paid result as outcomeUnknown after a success=1 link',
+        () async {
+      final phone = FakePhone(
+        onOpened: (phone) {
+          phone.deliver(returnLink('success=1&invoice_id=INV-LATE'));
+          phone.deliver(returnLink('success=1&invoice_id=INV-REAL'));
+        },
+      );
+
+      final result = await runBrowserCheckout(
+        testRequest(expectedInvoiceId: 'INV-REAL'),
+        ports: phone.ports,
+      );
+
+      expect(result.status, CheckoutStatus.notPaid);
+      expect(result.code, CheckoutResultCode.outcomeUnknown);
+      expect(result.invoiceId, 'INV-REAL');
+    });
+
+    test('reports a paid result after a success=0 link as paid', () async {
+      final phone = FakePhone(
+        onOpened: (phone) {
+          phone.deliver(returnLink('success=0&invoice_id=INV-LATE'));
+          phone.deliver(returnLink('success=1&invoice_id=INV-REAL'));
+        },
+      );
+
+      final result = await runBrowserCheckout(
+        testRequest(expectedInvoiceId: 'INV-REAL'),
+        ports: phone.ports,
+      );
+
+      expect(result.status, CheckoutStatus.paid);
     });
 
     test('is unconfirmed when it closes after a link for another invoice',

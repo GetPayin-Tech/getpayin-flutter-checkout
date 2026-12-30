@@ -70,23 +70,52 @@ void main() {
      * from an earlier checkout, or a made-up one. Taken, a "not paid" in it would end the
      * checkout the payer is still in while the real payment may yet go through.
      */
-    for (final claim in <String>['success=1', 'success=0']) {
-      test('passes over a $claim link that names another invoice', () {
-        final harness = _Harness(expectedInvoiceId: 'INV-1');
+    test('passes over a success=0 link that names another invoice', () {
+      final harness = _Harness(expectedInvoiceId: 'INV-1');
 
-        expect(
-          harness.navigate(returnLink('$claim&invoice_id=INV-OTHER')),
-          isFalse,
-        );
-        expect(harness.results, isEmpty);
-        expect(harness.passedOver, 1);
+      expect(
+        harness.navigate(returnLink('success=0&invoice_id=INV-OTHER')),
+        isFalse,
+      );
+      expect(harness.results, isEmpty);
+      expect(harness.passedOver, 1);
 
-        harness.navigate(returnLink('success=1&invoice_id=INV-1'));
+      harness.navigate(returnLink('success=1&invoice_id=INV-1'));
 
-        expect(harness.results.single.status, CheckoutStatus.paid);
-        expect(harness.results.single.invoiceId, 'INV-1');
-      });
-    }
+      expect(harness.results.single.status, CheckoutStatus.paid);
+      expect(harness.results.single.invoiceId, 'INV-1');
+    });
+
+    /*
+     * Once the checkout has passed over a link that says `success=1`, a later paid result is
+     * left for the merchant's server to confirm.
+     */
+    test('reports a paid result as outcomeUnknown after a success=1 link', () {
+      final harness = _Harness(expectedInvoiceId: 'INV-1');
+
+      expect(
+        harness.navigate(returnLink('success=1&invoice_id=INV-OTHER')),
+        isFalse,
+      );
+      expect(harness.results, isEmpty);
+      expect(harness.passedOver, 1);
+
+      harness.navigate(returnLink('success=1&invoice_id=INV-1'));
+
+      expect(harness.results.single.status, CheckoutStatus.notPaid);
+      expect(harness.results.single.code, CheckoutResultCode.outcomeUnknown);
+      expect(harness.results.single.invoiceId, 'INV-1');
+    });
+
+    test('keeps a not-paid result as it was after a success=1 link', () {
+      final harness = _Harness(expectedInvoiceId: 'INV-1');
+
+      harness.navigate(returnLink('success=1&invoice_id=INV-OTHER'));
+      harness.navigate(returnLink('success=0&invoice_id=INV-1'));
+
+      expect(harness.results.single.status, CheckoutStatus.notPaid);
+      expect(harness.results.single.code, isNull);
+    });
 
     test('passes over a link that names no invoice when bound to one', () {
       final harness = _Harness(expectedInvoiceId: 'INV-1');

@@ -109,6 +109,7 @@ Future<CheckoutResult> runBrowserCheckout(
   final result = Deferred<CheckoutResult>();
   final dismissed = Deferred<void>();
   var passedOver = false;
+  var passedOverPayment = false;
   late CheckoutWatcher linkWatcher;
 
   void onLink(String url) {
@@ -121,16 +122,17 @@ Future<CheckoutResult> runBrowserCheckout(
       }
 
       passedOver = true;
+      passedOverPayment = passedOverPayment || returnLinkReportsPayment(url);
       linkWatcher.stop();
       linkWatcher = phone.watchReturnLink(options.returnUrl, onLink);
 
       return;
     }
 
-    result.resolve(
-      resolveReturn(url,
-          expectedInvoiceId: boundInvoiceId, expectedReturnState: state),
-    );
+    final answer = resolveReturn(url,
+        expectedInvoiceId: boundInvoiceId, expectedReturnState: state);
+
+    result.resolve(passedOverPayment ? unconfirmedIfPaid(answer) : answer);
   }
 
   linkWatcher = phone.watchReturnLink(options.returnUrl, onLink);

@@ -420,6 +420,34 @@ CheckoutResult resolveReturn(
   );
 }
 
+const String _outcomeUnknownMessage =
+    'The checkout passed over a return link that reported a payment, so a later result cannot '
+    'be confirmed here. Confirm the invoice on your server before you treat it as paid.';
+
+/// True when [url] reports a payment with `success=1`.
+///
+/// A link that cannot be read does not.
+bool returnLinkReportsPayment(String url) {
+  return readReturnClaim(url).status == CheckoutStatus.paid;
+}
+
+/// Reports a paid [result] as not paid, with [CheckoutResultCode.outcomeUnknown].
+///
+/// Used by a checkout that has passed over a return link reporting a payment: any paid
+/// result after that is left for your server to confirm. Any other result is returned as it
+/// is.
+CheckoutResult unconfirmedIfPaid(CheckoutResult result) {
+  if (result.status != CheckoutStatus.paid) {
+    return result;
+  }
+
+  return result.downgradedTo(
+    CheckoutStatus.notPaid,
+    code: CheckoutResultCode.outcomeUnknown,
+    message: _outcomeUnknownMessage,
+  );
+}
+
 /// The result for a payer who closed the checkout without finishing.
 CheckoutResult cancelledResult([String? message]) {
   return CheckoutResult(status: CheckoutStatus.cancelled, message: message);

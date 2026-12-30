@@ -992,6 +992,25 @@ void main() {
       expect((await pending).status, CheckoutStatus.paid);
     });
 
+    testWidgets(
+        'reports a paid wallet link as unconfirmed after a success=1 one',
+        (tester) async {
+      declareHostAppSchemes(const <String>['myapp']);
+
+      final pending =
+          await openSheet(tester, configuration(expectedReturnState: state));
+      final wallet = walletSurface();
+
+      await wallet.navigate(paid);
+      await wallet.navigate('$paid&state=$state');
+      await pumpFrames(tester);
+
+      final result = await pending;
+
+      expect(result.status, CheckoutStatus.notPaid);
+      expect(result.code, CheckoutResultCode.outcomeUnknown);
+    });
+
     testWidgets('passes over a wallet link that does not carry it',
         (tester) async {
       declareHostAppSchemes(const <String>['myapp']);
@@ -1002,7 +1021,7 @@ void main() {
       final wallet = walletSurface();
 
       unawaited(pending.then((_) => settled = true));
-      await wallet.navigate(paid);
+      await wallet.navigate(paid.replaceFirst('success=1', 'success=0'));
       await pumpFrames(tester);
 
       expect(settled, isFalse);
