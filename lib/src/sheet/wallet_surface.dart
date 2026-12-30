@@ -514,7 +514,7 @@ class _WalletSurfaceState extends State<WalletSurface> {
     return widget.session.servesFrom(url) || _isPayLinks(url);
   }
 
-  /// Whether [url] is served from the GetPayIn the payment's checkout is on.
+  /// Whether [url] is served from the GetPayIn host the payment's checkout is on.
   bool _isPayLinks(String url) {
     final page = parseUrl(url);
     final payLink = parseUrl(widget.session.checkoutUrl);

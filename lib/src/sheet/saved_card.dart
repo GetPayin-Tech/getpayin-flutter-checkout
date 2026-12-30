@@ -97,7 +97,7 @@ enum CardBrand {
 /// A wallet the sheet can offer.
 ///
 /// One per payment: a charge is booked under the first wallet its capture context offered,
-/// not the one the payer picked, so PayLink refuses a context that carries two.
+/// not the one the payer picked, so GetPayIn refuses a context that carries two.
 enum PaymentWallet {
   /// Apple Pay. Needs your origin verified with Apple before it renders.
   applePay('APPLEPAY', 'ios'),
@@ -107,7 +107,7 @@ enum PaymentWallet {
 
   const PaymentWallet(this.wireName, this.platform);
 
-  /// What PayLink calls it.
+  /// What GetPayIn calls it.
   final String wireName;
 
   /// The platform it belongs on.

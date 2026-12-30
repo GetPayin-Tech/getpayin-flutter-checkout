@@ -52,7 +52,7 @@ USER_AGENT = (
     "Chrome/131.0 Safari/537.36"
 )
 
-# The fields `/init` signs, in the order its own validator reads them. The signature is a
+# The fields `/init` signs, in the order GetPayIn documents them. The signature is a
 # concatenation of the values, so the order has to match or the API answers "Invalid
 # signature" and says nothing else.
 SIGNED_FIELDS = (
@@ -92,8 +92,8 @@ def configuration() -> dict[str, str]:
 def sign(payload: "OrderedDict[str, str]", hash_token: str) -> str:
     """The signature `/init` expects over [payload].
 
-    Base64 of an HMAC-SHA256 over the signed values run together, which is what the
-    integration's own validator rebuilds on the other side.
+    Base64 of an HMAC-SHA256 over the signed values run together, which is what
+    GetPayIn checks on its side.
     """
     joined = "".join(str(payload[field]) for field in SIGNED_FIELDS if field in payload)
     digest = hmac.new(hash_token.encode(), joined.encode(), hashlib.sha256).digest()
@@ -198,7 +198,7 @@ FALLS_BACK_TO_CHECKOUT = {
     "fields_unavailable",
     "fields_unsupported",
     "origin_missing",
-    # A GetPayIn that cannot keep a card from hosted fields refuses it outright. One that
+    # A GetPayIn host that cannot keep a card from hosted fields refuses it outright. One that
     # can refuses it only when the consent wording was left out.
     "tokenize_unavailable_on_fields",
     "tokenize_consent_required",
@@ -317,10 +317,9 @@ def charge_card(asked: dict, config: dict[str, str]) -> tuple[int, dict]:
     passcode. So this call ends at the page rather than at the charge, and the app opens it
     exactly as it opens a challenge -- [run_pending_charge] takes it from there.
 
-    Skipped when there is nowhere public to send the payer: the pages are GetPayIn's and the
-    issuer's, both HTTPS, and a browser will not carry their answers down to plain HTTP.
-    The charge still goes out, unauthenticated, which is what a harness with no tunnel can
-    offer and is said out loud because nothing else marks the difference.
+    Skipped when there is nowhere public to send the payer: the pages need HTTPS. The
+    example warns on stderr when 3-D Secure setup fails. Your own server should decide
+    whether to charge in that case.
 
     A server error can follow a charge. Handed on with a 200 it would read as a decline the
     payer can try again after; raised, it reaches the app as a 502, which it reports as
@@ -612,7 +611,7 @@ def finish_authentication(reference: str) -> str:
     """Completes a challenged charge and hands the app its answer as a return link.
 
     The link is the one the hosted checkout sends an app back on, so the package reads it
-    with the rules it already has. It is this server asserting the outcome, not PayLink --
+    with the rules it already has. It is this server asserting the outcome, not GetPayIn --
     which is why the app treats a result as a report and the webhook as the proof.
 
     An entry that holds no invoice has not been charged yet, so the issuer has nothing to
@@ -891,7 +890,7 @@ class Handler(BaseHTTPRequestHandler):
         )
 
     def _send_page(self) -> None:
-        """Serves the card fields page, pointed at whichever GetPayIn this server uses.
+        """Serves the card fields page, pointed at whichever GetPayIn host this server uses.
 
         Served from here so one tunnel covers the page, the webhook and the charge: the
         origin registered on the integration has to serve the page, and the webhook has to
@@ -900,7 +899,7 @@ class Handler(BaseHTTPRequestHandler):
         """
         page = (Path(__file__).resolve().parents[2] / "doc" / "paylink-fields.html")
         html = page.read_text().replace(
-            "<YOUR-PAYLINK-HOST>", self.config["GETPAYIN_BASE_URL"].rstrip("/")
+            "<YOUR-GETPAYIN-HOST>", self.config["GETPAYIN_BASE_URL"].rstrip("/")
         )
         encoded = html.encode()
 

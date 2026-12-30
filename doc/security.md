@@ -13,7 +13,7 @@ report a vulnerability, see [`SECURITY.md`](../SECURITY.md).
    in principle.
 3. **No storage.** The package persists nothing.
 
-## The return link is attacker-controllable
+## The return link is only a claim
 
 This is the important one.
 
@@ -23,7 +23,7 @@ SMS, a QR code, or `startActivity` from any other installed app, carrying whatev
 likes:
 
 ```text
-myapp://payment-return?success=1&invoice_id=whatever-the-attacker-wants
+myapp://payment-return?success=1&invoice_id=any-invoice-id
 ```
 
 So `CheckoutStatus.paid` means "the link said so", not "the money moved".
@@ -110,10 +110,8 @@ own deep-link routes, declare all of them. The Expo package reads them from `app
 it is a call you make.
 
 **Why a frame inside the page gets less.** A frame navigating *itself* can only ever `load`
-ordinary web content. It never ends the checkout and never reaches another app. The reason
-is that a 3-D Secure page knows the invoice id it is authenticating, so a frame allowed to
-end the checkout could report a payment that was never made, and `expectedInvoiceId` would
-not catch it, because the invoice id is genuine.
+ordinary web content. It never ends the checkout and never reaches another app, so only the
+page itself can end the checkout.
 
 The flag the web views report, `isMainFrame`, names the frame **being navigated**, not the
 frame that asked for it — no web view reports the latter. A navigation of the whole page is
@@ -135,7 +133,7 @@ run JavaScript — not for diagnostics, and not on Android either.
 
 The sheet adds one credential and one surface, and neither changes the rule above.
 
-**The client token is designed to live on a device.** GetPayIn mints it on `/init`, it is
+**The client token is designed to live on a device.** GetPayIn issues it on `/init`, it is
 encrypted, it lasts 60 minutes and it names exactly one payment. It cannot create a payment,
 refund, void or read anything back — everything your hash token can do, it cannot. The hash
 token stays on your server and signs `/init` and nothing else.
@@ -147,9 +145,9 @@ Apple Pay, so there is no channel to hand it over, and the token travels in the 
 which a browser does not send to a server.
 
 **A link to your page cannot choose its script.** The wallet surface's fragment also says
-which GetPayIn's SDK to load, and anyone can send a payer a link to the page on your origin.
-So the page loads an SDK that a link names only when it is one of the PayLinks the page was
-generated for, compared by address and path, and otherwise does nothing. The card page is
+which SDK to load, and a payer may be sent a link to the page on your origin. So the page
+loads an SDK that a link names only when it comes from one of the GetPayIn hosts the page
+was generated for, compared by address and path, and otherwise does nothing. The card page is
 told its SDK over the channel, which no link can reach.
 
 **The card never reaches your app.** The number and security code are rendered by the gateway
@@ -160,8 +158,8 @@ the page has to be served from the origin registered on your integration. The sh
 to load a page from anywhere else rather than showing an empty box, and a page sent
 elsewhere before its fields are live is reported the same way.
 
-**A charge is idempotent per invoice.** GetPayIn holds it behind a per-payment lock, so a
-double-tapped pay button is refused with `in_progress` rather than charged twice.
+**A charge is idempotent per invoice.** A double-tapped pay button is refused with
+`in_progress` rather than charged twice.
 
 **The card box answers one charge: its own.** The box is the one surface the package
 scripts, and the channel its page posts on is shared with everything that page frames — the
@@ -205,10 +203,7 @@ those (`Success`, `invoiceId`, `%73uccess`), or carries a name with a bracket or
 character in it, which a server may read as one of them.
 
 That keeps this reader and a server checking the link's `signature` from ever reading
-different values out of one link. A reader that folded case or took the first copy of a field
-could report invoice B as paid from a link whose signature is genuine for invoice A:
-`?invoiceId=5001&success=1&invoice_id=4000` is a real signed link for 4000 that a looser
-reader calls 5001.
+different values out of one link.
 
 A refused link is `notPaid` with `CheckoutResultCode.unreadableReturnLink`. A genuine
 decline carries no code, which is how the two are told apart. The link's own message would

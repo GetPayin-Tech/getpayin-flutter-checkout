@@ -22,7 +22,7 @@ The card number and security code cannot be Flutter text fields: they have to be
 the gateway, which is what keeps the card out of your app. So the card box is a small web
 view sized to look like one more row of the sheet. Everything around it is yours.
 
-Every call behind the sheet goes to PayLink — the capture context, payer authentication and
+Every call behind the sheet goes to GetPayIn — the capture context, payer authentication and
 the charge are GetPayIn endpoints, authorised by a client token that names one payment. The
 app never holds your hash token and never calls a gateway.
 
@@ -55,13 +55,13 @@ pass the URL to the sheet. [`doc/paylink-fields.html`](paylink-fields.html) is t
 with the host left as a placeholder, if you would rather copy it.
 
 The host you generate it with is the one it falls back on, not the only one it can use: the
-page asks `/init` which GetPayIn this payment belongs to and loads the SDK from there. One
+page asks `/init` which GetPayIn host this payment belongs to and loads the SDK from there. One
 page serves staging and production, so long as your Content Security Policy allows script
 from both. Get this wrong with a page pinned to one of them and the error names the *other*
 environment, which is a long way to the answer.
 
 The wallet button is the exception, because it reads its SDK address from the page's own
-link and anyone can send a payer a link to your page. It loads only an SDK from a PayLink
+link, and a payer may be sent a link to your page. It loads only an SDK from a GetPayIn host
 the page was generated for, so name them all, the main one first:
 
 ```sh
@@ -301,7 +301,7 @@ capture context carried, not the one the payer picked.
 The wallet button is GetPayIn's, rendered inside a web view that this package **never
 scripts**: WebKit turns Apple Pay off on any page the host app has added scripts to, so the
 one surface that shows a wallet is the one surface that is left alone. It answers the only
-way an unscripted page can — by navigating to your return link, which the sheet reads exactly
+way a page with no app scripts can — by navigating to your return link, which the sheet reads exactly
 as the hosted checkout does. The charge starts a few seconds after the wallet's own sheet
 closes, and the page cannot see that sheet at all, so the sheet holds still from the moment
 the wallet puts the app in the background: the app leaving within 10 seconds of a touch on

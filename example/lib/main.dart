@@ -333,7 +333,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
         ),
         content: Text(
           'The token for ${card.brand.label} ending ${card.last4} is revoked with '
-          'PayLink. It cannot be charged again, and vaulting another takes a new '
+          'GetPayIn. It cannot be charged again, and vaulting another takes a new '
           'payment.',
           style: const TextStyle(fontSize: 15, height: 1.4, color: ink),
         ),
@@ -1483,7 +1483,7 @@ class _Consent extends StatelessWidget {
                     if (value) ...<Widget>[
                       const SizedBox(height: 6),
                       const Text(
-                        'The card is vaulted off this sale. Its token reaches '
+                        'The card is saved from this sale. Its token reaches '
                         'your server on the webhook, never this app.',
                         style: TextStyle(
                           fontSize: 13,

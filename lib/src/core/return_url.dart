@@ -3,7 +3,7 @@ import 'invoice_id.dart';
 import 'url.dart';
 
 /*
- * The fields of GetPayIn's return link, as the backend's app-return bridge builds it:
+ * The fields of GetPayIn's return link, as GetPayIn sends it:
  *
  *   myapp://payment-return?success=1&invoice_id=4512&invoice_status=PAID&message=…&signature=…
  *
@@ -140,7 +140,7 @@ CheckoutStatus? _readStatus(String? success) {
 
 /// The result for a link whose own fields could not be read.
 ///
-/// The link's own `message` is dropped rather than shown. GetPayIn's bridge always sends
+/// The link's own `message` is dropped rather than shown. GetPayIn always sends
 /// one, so keeping it would make this indistinguishable from a genuine decline — and a link
 /// reading `success=true&message=Payment+completed` would tell the payer the payment
 /// succeeded while the app was told it had not. [CheckoutResult.code] is what an app
@@ -157,7 +157,7 @@ CheckoutResult _unreadableResult(String url) {
 /// Refuses a paid result whose `invoice_status` is not `PAID`.
 ///
 /// Only a downgrade, never an upgrade: a `success=0` carrying `invoice_status=PAID` stays
-/// not paid. A link with no `invoice_status` at all is left as it was, so a backend that
+/// not paid. A link with no `invoice_status` at all is left as it was, so a server that
 /// stops sending the field does not turn every payment into a failure.
 CheckoutResult _bindToInvoiceStatus(CheckoutResult result) {
   final invoiceStatus = result.invoiceStatus;

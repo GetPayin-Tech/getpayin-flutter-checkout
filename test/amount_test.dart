@@ -13,7 +13,7 @@ void main() {
       (25000, 'EGP', 'E£250.00'),
       (2500, 'SAR', '25.00 SAR'),
       (-9742, 'USD', r'-$97.42'),
-      // PayLink keeps every amount in hundredths, whatever the currency: ¥2,500 is
+      // GetPayIn keeps every amount in hundredths, whatever the currency: ¥2,500 is
       // 250000 and 25 KWD is 2500. Only the way it is written follows the currency.
       (250000, 'JPY', '¥2,500'),
       (2500, 'JPY', '¥25'),

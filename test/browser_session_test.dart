@@ -99,7 +99,7 @@ void main() {
         () async {
       final phone = FakePhone(
         onOpened: (phone) {
-          phone.deliver(returnLink('success=1&invoice_id=INV-ATTACKER'));
+          phone.deliver(returnLink('success=1&invoice_id=INV-OTHER'));
           phone.deliver(
             returnLink('success=1&invoice_id=INV-REAL&invoice_status=PAID'),
           );
@@ -198,7 +198,7 @@ void main() {
       final phone = FakePhone(
         onOpened: (phone) {
           phone.deliver(
-            returnLink('message=PayLink+did+not+answer&invoice_id=INV-REAL'),
+            returnLink('message=GetPayIn+did+not+answer&invoice_id=INV-REAL'),
           );
           phone.dismiss();
         },

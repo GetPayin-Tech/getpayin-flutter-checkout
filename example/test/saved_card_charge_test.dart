@@ -2,8 +2,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:getpayin_checkout/getpayin_checkout.dart';
 import 'package:getpayin_checkout_example/saved_card_charge.dart';
 
-/// The harness's server hands on PayLink's answer to a token charge with a 200, whatever
-/// PayLink said, so only the answer's own `success` tells a charge from a decline.
+/// The harness's server hands on GetPayIn's answer to a token charge with a 200, whatever
+/// GetPayIn said, so only the answer's own `success` tells a charge from a decline.
 void main() {
   test('a decline is not paid, though it came with a 200', () {
     final result = readSavedCardCharge(<String, Object?>{
@@ -67,7 +67,7 @@ void main() {
 
     test('that ended on a link with no result cannot be confirmed', () {
       final result = endingOn(
-        'message=PayLink+answered+500%3A+the+card+may+have+been+charged',
+        'message=GetPayIn+answered+500%3A+the+card+may+have+been+charged',
       );
 
       expect(result.status, CheckoutStatus.notPaid);

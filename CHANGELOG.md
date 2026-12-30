@@ -194,8 +194,8 @@ published, so this entry lists everything that changed since that tag.
   messages that carry the key back, because anything the page frames can post to it. A page
   from an older version sends no key; the sheet notices before the payer can pay and hands
   them to the hosted checkout with `page_outdated`.
-- The card page loads an SDK its own link names only from a GetPayIn it was generated for:
-  anyone can send a payer a link to it. Name every GetPayIn whose wallet payments it takes,
+- The card page loads an SDK its own link names only from a GetPayIn host it was generated for,
+  because a payer may be sent a link to it. Name every GetPayIn host whose wallet payments it takes,
   with `buildFieldsPageHtml(otherSdkUrls:)` or as more hosts to `tool/write_fields_page.dart`.
 - A checkout is settled only by a return link that arrives while it is watching. The package
   listens for deep links once, as `GetPayInProvider` mounts, and a link that reaches the app
@@ -216,7 +216,7 @@ published, so this entry lists everything that changed since that tag.
   the sheet opens.
 - `onDiagnostic` says why the card box refused a message or handed the payer over. Blocked
   links and dropped return links are logged in debug builds only, without what they carried.
-- `formatAmount` reads its amount in hundredths whatever the currency, which is how PayLink
+- `formatAmount` reads its amount in hundredths whatever the currency, which is how GetPayIn
   keeps and charges every amount. The pay button showed ¥2,500 as ¥250,000, and 97.42 JOD as
   9.742 JOD.
 - What `chargeSavedCard` returns is held to the same rule as every other claim of payment: a

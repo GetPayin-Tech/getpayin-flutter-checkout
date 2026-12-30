@@ -173,8 +173,8 @@ old invoice on your server: a new payment is a new invoice, and nothing on GetPa
 can tell it is the same order.
 
 A retry that is declined **the same way** can come back as `cancelled` rather than as the
-decline. GetPayIn builds the return link from the invoice, the status and the message, none
-of which carry the time, so the second decline arrives as the same link letter for letter —
+decline. The return link carries the invoice, the status and the message but not the time,
+so the second decline arrives as the same link letter for letter —
 and a link the package has already settled a checkout with is refused for ten minutes,
 because a link handed over twice would otherwise answer the next checkout with the last
 one's result. The payer sees the sheet or the browser close; the app is told `cancelled`
@@ -271,8 +271,7 @@ Names must match exactly, values are taken as sent, and the link is reported as 
 with `unreadableReturnLink` when it repeats **any** field or carries a name only a looser
 reader would take for one of those six (`Success`, `invoiceId`, `%73uccess`). Nothing else
 on the link is read, so a field GetPayIn does not send, such as `status=paid`, cannot change
-the outcome. A forged link can still say `success=1`, which is why your server confirms the
-payment.
+the outcome. A link only claims a result, which is why your server confirms the payment.
 
 ### Which fields are signed
 

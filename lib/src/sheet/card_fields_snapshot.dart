@@ -70,7 +70,7 @@ class CardFieldsSnapshot {
   /// How tall the consent row is on the page, once it has said.
   ///
   /// Zero until then, and zero for a box without one. Every other row is the height the
-  /// sheet asked for; this one is PayLink's own, and its wording wraps in some languages.
+  /// sheet asked for; this one is GetPayIn's own, and its wording wraps in some languages.
   final int consentHeight;
 
   /// True when every field in the box holds something chargeable and the box is live.

@@ -210,7 +210,7 @@ class PaymentSheetConfiguration {
 /// The sheet is Flutter — the wallet button, the saved cards, the pay button, every label.
 /// Only the card number and security code are not, because they have to be rendered by the
 /// gateway; they sit in a box this sheet owns, on a page you host at your registered origin.
-/// Every call behind it goes to PayLink: the capture context, payer authentication and the
+/// Every call behind it goes to GetPayIn: the capture context, payer authentication and the
 /// charge are GetPayIn's endpoints, signed by a client token that names one payment.
 ///
 /// Open it with [show]. The sheet ends by closing its own route, which is how it hands back

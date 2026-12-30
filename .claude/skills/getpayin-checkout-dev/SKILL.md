@@ -87,7 +87,7 @@ Writing a second copy of one of these is the bug.
    link. A test asserts it. The sheet's card box _is_ scripted, deliberately: it shows no
    wallet, and the alternative would put the client token in the page's URL. What the
    wallet page reads from its own link is untrusted, because anyone can send a payer that
-   link: it loads an SDK the link names only from the PayLinks written into the page.
+   link: it loads an SDK the link names only from the GetPayIn hosts written into the page.
 8. **Both sides of an invoice comparison go through `core/invoice_id.dart`.** The server
    sends a number and the link carries text.
 9. **A payer never sees developer text.** `buildCheckoutSource`'s `error` names an option

@@ -26,7 +26,7 @@ sources are treated differently. Changing anything in `lib/src/core`, `lib/src/w
 `lib/src/sessions` without reading it is how a silent payment bug gets in.
 
 [`doc/security.md`](doc/security.md) explains the threat model the code is written
-against, above all that the return link is attacker-controllable.
+against, above all that the return link is only a claim.
 
 ## Things that must never change
 

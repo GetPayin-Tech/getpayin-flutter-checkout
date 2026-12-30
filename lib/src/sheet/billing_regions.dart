@@ -1,6 +1,6 @@
 /// A region the charge carries, for the two countries whose regions it carries.
 ///
-/// PayLink reads a state for the United States and a province for Canada and drops the
+/// GetPayIn reads a state for the United States and a province for Canada and drops the
 /// answer everywhere else, so these are the only two lists the sheet needs. The code is
 /// what travels; the name is what the payer reads.
 class BillingRegion {

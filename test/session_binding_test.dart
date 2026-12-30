@@ -114,7 +114,7 @@ void main() {
 
     test('refuses a paid link that names a different invoice', () {
       final result = resolveReturn(
-        returnLink('success=1&invoice_id=INV-ATTACKER'),
+        returnLink('success=1&invoice_id=INV-OTHER'),
         expectedInvoiceId: 'INV-1',
       );
 

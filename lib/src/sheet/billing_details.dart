@@ -43,7 +43,7 @@ class BillingDetails {
   /// it, and an address check with no street to check is only a postal code.
   bool get isComplete => _names() != null && _trimmed(address) != null;
 
-  /// This address under the names PayLink's SDK reads it by.
+  /// This address under the names GetPayIn's SDK reads it by.
   ///
   /// Empty when the name is not two names: the charge ignores a block without both, so
   /// sending half of one would put an address on the wire that no authorization ever sees.

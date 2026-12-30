@@ -111,7 +111,7 @@ payment will work and the app will never hear about it.
 
 ## Charging a card it saved
 
-Tick **Save my card for future payments** and the card is vaulted off the same
+Tick **Save my card for future payments** and the card is saved from the same
 authorization. The token itself never reaches the app: GetPayIn sends it to the integration's
 **Webhook URL** as `card_token.created`, so point that at this server — any path will do,
 it treats every POST that is not `/init`, `/charge` or `/revoke` as the webhook — and it keeps what
@@ -172,7 +172,7 @@ away. Asking twice is harmless -- a token GetPayIn no longer holds is answered l
 has just revoked -- so a list left out of step is cleared by asking again.
 
 This server also serves the fields page at `/paylink-fields.html`, pointed at whichever
-GetPayIn it is configured for, so one tunnel covers the page, the webhook and the charge:
+GetPayIn host it is configured for, so one tunnel covers the page, the webhook and the charge:
 
 ```bash
 ngrok http --url=https://your-reserved-domain 127.0.0.1:8788

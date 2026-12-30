@@ -28,7 +28,7 @@ void main() {
 
     /*
      * The host is written in as the one to fall back on, not as the only one. A page is
-     * hosted once and the payment says which GetPayIn it belongs to, so a sheet pointed at
+     * hosted once and the payment says which GetPayIn host it belongs to, so a sheet pointed at
      * another environment does not need the page regenerated for it.
      */
     test('takes the SDK address the host gives it over its own', () {
@@ -38,7 +38,7 @@ void main() {
         html,
         isNot(contains('<script src=')),
         reason:
-            'a written-in tag is the thing that pins the page to one PayLink',
+            'a written-in tag is the thing that pins the page to one GetPayIn host',
       );
     });
 
@@ -58,7 +58,7 @@ void main() {
       expect(html, isNot(contains("hash.get('s') ||")));
     });
 
-    test('knows every GetPayIn it was made for, by address and path', () {
+    test('knows every GetPayIn host it was made for, by address and path', () {
       final page = buildFieldsPageHtml(
         sdkUrl: 'https://pay.example.com/sdk/paylink-fields-v1.js?v=2',
         otherSdkUrls: const <String>[
@@ -255,7 +255,7 @@ void main() {
       expect(
         committed,
         buildFieldsPageHtml(
-            sdkUrl: '<YOUR-PAYLINK-HOST>/sdk/paylink-fields-v1.js'),
+            sdkUrl: '<YOUR-GETPAYIN-HOST>/sdk/paylink-fields-v1.js'),
       );
     });
   });

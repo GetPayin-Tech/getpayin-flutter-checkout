@@ -75,7 +75,7 @@ void main() {
         final harness = _Harness(expectedInvoiceId: 'INV-1');
 
         expect(
-          harness.navigate(returnLink('$claim&invoice_id=INV-ATTACKER')),
+          harness.navigate(returnLink('$claim&invoice_id=INV-OTHER')),
           isFalse,
         );
         expect(harness.results, isEmpty);

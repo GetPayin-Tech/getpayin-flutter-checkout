@@ -216,6 +216,6 @@ const List<BillingCountry> defaultBillingCountries = <BillingCountry>[
 
 /// The countries whose region the charge actually carries.
 ///
-/// PayLink reads a state for these two and drops it everywhere else, so the sheet asks
+/// GetPayIn reads a state for these two and drops it everywhere else, so the sheet asks
 /// for one only where it will be used.
 const Set<String> billingRegionCountries = <String>{'US', 'CA'};

@@ -254,7 +254,7 @@ String buildFieldsPageHtml({
 Writes the page you host at your registered origin. `dart run tool/write_fields_page.dart`
 prints it, and [`doc/paylink-fields.html`](paylink-fields.html) is a copy of it. The wallet
 button loads an SDK its link names only when it is `sdkUrl` or one of `otherSdkUrls`,
-compared by address and path: list every GetPayIn whose wallet payments the page takes.
+compared by address and path: list every GetPayIn host whose wallet payments the page takes.
 
 ## The payment sheet's pieces
 

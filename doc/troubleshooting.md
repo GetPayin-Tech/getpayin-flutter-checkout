@@ -73,8 +73,8 @@ In the browser sheet (`googlePayInApp: false`): the payer has no card in Google 
 sheet opened in a browser without Google Pay support.
 
 On the payment sheet, the same four apply — the wallet is drawn in a web view there too —
-and one more: the company has to sell the wallet. GetPayIn mints a wallets capture context
-only for a company subscribed to Google Pay, and answers with no `wallets` block
+and one more: the company has to sell the wallet. GetPayIn offers a wallet
+only to a company subscribed to Google Pay, and answers with no `wallets` block
 otherwise, at which point the SDK reports no wallet and the button never arrives.
 
 ## Everything fails with `errno = 1` in a release build, but debug worked
@@ -150,7 +150,7 @@ rather than for production on iOS, where the platform rule uses the in-app scree
 ## A result came back as `notPaid` with a message about a different invoice
 
 `expectedInvoiceId` did its job: the return link named an invoice other than the one this
-checkout was opened for. Either something forged the link, or your code passed the wrong
+checkout was opened for. Either the link was not made by this checkout, or your code passed the wrong
 `expectedInvoiceId`. Check which invoice your server actually created.
 
 ## The checkout never ends, or ends as `outcomeUnknown`, after the payer paid

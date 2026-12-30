@@ -372,8 +372,8 @@ String describeFieldsEvent(FieldsEvent event) {
 /// the host's access log, the browser's history and any `Referer` the page sends, and a
 /// token that names a payment has no business in any of them.
 ///
-/// [sdkUrl] is where that payment's GetPayIn serves the SDK, as `/init` reported it. The
-/// page is hosted once and a payment knows which GetPayIn it belongs to, so the host says
+/// [sdkUrl] is where that payment's GetPayIn host serves the SDK, as `/init` reported it. The
+/// page is hosted once and a payment knows which GetPayIn host it belongs to, so the host says
 /// which one rather than the page deciding when it was generated — a page pinned to one
 /// environment and a token minted on another fails with an error naming the wrong system.
 ///

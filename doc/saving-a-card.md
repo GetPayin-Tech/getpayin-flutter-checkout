@@ -97,22 +97,23 @@ expectedInvoiceId: invoiceIdInCheckoutUrl(run.tokenizationUrl),
 ## Saving a card while taking a payment
 
 A separate run is not always needed. `POST /v2/integration/init` with `tokenize: true`
-vaults the card off a sale the payer is already making — one authorization, the sale stands,
+saves the card from a sale the payer is already making — one authorization, the sale stands,
 the card is kept. That is an ordinary payment, so open it with `GetPayInCheckout.open` and
 read it as one; the token still arrives by webhook.
 
 The payment sheet takes that payment too, in your own app, if you also send
 `tokenization_consent_text` — the wording you showed the payer, which GetPayIn stores as the
-evidence it cannot gather from a form it does not own. See
+evidence of what the payer agreed to, which GetPayIn cannot gather from a form it does not
+own. See
 [Keeping the card](payment-sheet.md#keeping-the-card).
 
 ## What cannot save a card
 
 The payment sheet, for a run whose only purpose is the save. `/v2/integration/tokens/init`
 answers with a `tokenization_url` and nothing else — there is no `mode: "fields"` on it and
-no client token to open a card box with — and the fields endpoints refuse a verification
-outright with `fields_unsupported` if one ever reaches them. A verification places a hold
-and releases it rather than selling anything, which is GetPayIn's own screen to show.
+no client token to open a card box with — and the card fields refuse a verification
+with `fields_unsupported`. A verification places a hold and releases it rather than selling
+anything, which is GetPayIn's own screen to show.
 `GetPayInCheckout.saveCard` is the way to take one.
 
 Hosted tokenization also needs CyberSource Unified Checkout on the account: it is the only

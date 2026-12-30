@@ -598,7 +598,7 @@ void main() {
 
   /*
    * Keeping a card needs the payer's explicit agreement, and the party that showed the
-   * words is the only one that can evidence what was agreed to. So the row is PayLink's
+   * words is the only one that can evidence what was agreed to. So the row is GetPayIn's
    * SDK's to draw: all the sheet does is ask for it, and refuse to charge without it.
    */
   group('keeping the card', () {

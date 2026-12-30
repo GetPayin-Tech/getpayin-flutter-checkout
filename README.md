@@ -94,7 +94,7 @@ the app refuse a link it did not ask for; see
 [Refusing a link your app did not ask for](doc/taking-payments.md#refusing-a-link-your-app-did-not-ask-for).
 
 > **The result in the app is not proof of payment.** Your return scheme is public, so
-> anything on the phone can forge that link. Confirm the `invoice.paid` webhook on your
+> anything on the phone can open your app with a link of its choosing. Confirm the `invoice.paid` webhook on your
 > server before you deliver the order. The [Security model](doc/security.md) explains what
 > the package does on its side, and why it is not enough on its own.
 
@@ -150,7 +150,7 @@ not in the result the app gets. See [Saving a card](doc/saving-a-card.md).
 | ------------------------------------------ | ------------------------------------------------------------------------------------------ |
 | [Setup](doc/setup.md)                      | Prerequisites, install, the provider, routing, and the iOS and Android configuration.      |
 | [Taking payments](doc/taking-payments.md)  | Opening a checkout, reading the result, confirming it, retries, and using your own screen. |
-| [The payment sheet](doc/payment-sheet.md)  | The checkout as a sheet in your app, on GetPayIn's hosted card fields.                      |
+| [The payment sheet](doc/payment-sheet.md)  | The checkout as a sheet in your app, on GetPayIn's hosted card fields.                     |
 | [Saving a card](doc/saving-a-card.md)      | Vaulting a card for next time, and why the token never reaches the app.                    |
 | [Google Pay on Android](doc/google-pay.md) | Getting Google's approval for in-app Google Pay, and the device requirements.              |
 | [API reference](doc/api.md)                | Every export, option, type and error.                                                      |

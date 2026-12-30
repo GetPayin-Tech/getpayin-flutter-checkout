@@ -225,7 +225,7 @@ void main() {
      * hosted fields so the three cannot drift out of alignment.
      */
     /*
-     * The page is hosted once and the payment says which PayLink it belongs to, so the host
+     * The page is hosted once and the payment says which GetPayIn host it belongs to, so the host
      * tells it where the SDK lives rather than the page deciding when it was generated. A
      * page pinned to one environment and a token minted on another is an error that names
      * the wrong system entirely.
@@ -291,7 +291,7 @@ void main() {
 
     /*
      * Keeping the card is asked for here and agreed to on the page: the wording belongs to
-     * PayLink's own SDK, so all the sheet can do is say that this charge means to keep it.
+     * GetPayIn's own SDK, so all the sheet can do is say that this charge means to keep it.
      */
     test('asks for the card to be kept, without claiming the agreement', () {
       expect(
