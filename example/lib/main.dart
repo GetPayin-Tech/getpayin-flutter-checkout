@@ -371,13 +371,15 @@ class _CheckoutPageState extends State<CheckoutPage> {
     final answer = await http.post(
       Uri.parse('${_server.text.trim()}/charge'),
       headers: _serverHeaders,
-      body: jsonEncode(<String, Object?>{
-        'card_id': card.id,
-        'amount': _amount.text.trim(),
-        'currency': _currency,
-        'title': _title.text.trim(),
-        'public_base': _publicBase,
-      }),
+      body: jsonEncode(
+        savedCardChargeRequest(
+          card: card,
+          amount: _amount.text.trim(),
+          currency: _currency,
+          title: _title.text.trim(),
+          publicBase: _publicBase,
+        ),
+      ),
     );
 
     if (answer.statusCode >= 500) {

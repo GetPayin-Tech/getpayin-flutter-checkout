@@ -1,5 +1,25 @@
 import 'package:getpayin_checkout/getpayin_checkout.dart';
 
+/// What the app asks the harness's server to charge, for the card the payer picked.
+///
+/// The card is named by its id, which is all the app holds of it. The server keeps which
+/// card that is.
+Map<String, Object?> savedCardChargeRequest({
+  required SavedCard card,
+  required String amount,
+  required String currency,
+  required String title,
+  required String publicBase,
+}) {
+  return <String, Object?>{
+    'card_id': card.id,
+    'amount': amount,
+    'currency': currency,
+    'title': title,
+    'public_base': publicBase,
+  };
+}
+
 /// What the harness's server answered to a saved-card charge that is not asking for the
 /// issuer.
 ///

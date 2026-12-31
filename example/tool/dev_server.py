@@ -524,6 +524,20 @@ def charge_card(asked: dict, config: dict[str, str]) -> tuple[int, dict]:
     return status, answer | {"authenticated": False}
 
 
+def without_card_token(answer: dict) -> dict:
+    """GetPayIn's answer with the card token left out, wherever it sits in it.
+
+    The token is only ever held by this server. The app names a card by its id.
+    """
+    kept = {key: value for key, value in answer.items() if key != "card_token"}
+    data = kept.get("data")
+
+    if isinstance(data, dict):
+        kept["data"] = {key: value for key, value in data.items() if key != "card_token"}
+
+    return kept
+
+
 def run_pending_charge(reference: str, device: dict[str, str]) -> tuple[str, str]:
     """Sends the charge this device was profiled for, and says where the payer goes next.
 
@@ -1097,8 +1111,8 @@ class Handler(BaseHTTPRequestHandler):
                     "card_token": data.get("card_token"),
                     "brand": data.get("card_brand"),
                     "last4": data.get("card_last4"),
-                    "expiry_month": data.get("card_expiry_month") or data.get("expiry_month"),
-                    "expiry_year": data.get("card_expiry_year") or data.get("expiry_year"),
+                    "expiry_month": data.get("card_exp_month"),
+                    "expiry_year": data.get("card_exp_year"),
                     "invoice_id": data.get("invoice_id"),
                 }
             )
@@ -1119,6 +1133,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send(502, {"error": str(failure)})
 
             return
+
+        answer = without_card_token(answer)
 
         self._send(200 if answer.get("challenge_url") or answer.get("success") else 422, answer)
 

@@ -38,12 +38,16 @@ def signed_webhook(**changes) -> dict:
         "card_token": CARD_TOKEN,
         "card_brand": "visa",
         "card_last4": "4242",
+        "card_exp_month": "12",
+        "card_exp_year": "2030",
     }
     payload.update(changes)
     text = "\n".join(
         [
             "webhook",
             "card_brand=visa",
+            f"card_exp_month={payload['card_exp_month']}",
+            f"card_exp_year={payload['card_exp_year']}",
             f"card_last4={payload['card_last4']}",
             f"card_token={payload['card_token']}",
             f"event={payload['event']}",
@@ -94,6 +98,14 @@ class WebhookTest(ServerTest):
         self.call("/hook", signed_webhook())
 
         self.assertEqual(len(dev_server.read_cards()), 1)
+
+    def test_keeps_the_card_expiry_from_card_exp_month_and_card_exp_year(self) -> None:
+        self.call("/hook", signed_webhook())
+
+        card = dev_server.read_cards()[0]
+
+        self.assertEqual(card["expiry_month"], "12")
+        self.assertEqual(card["expiry_year"], "2030")
 
     def test_refuses_a_webhook_whose_signature_does_not_verify(self) -> None:
         payload = signed_webhook()
@@ -163,6 +175,21 @@ class CardIdTest(ServerTest):
 
         self.assertEqual(status, 422)
         self.assertFalse(answer["success"])
+
+    def test_the_charge_answer_carries_no_card_token(self) -> None:
+        card_id = self.keep()
+        answer_from_getpayin = {
+            "success": True,
+            "card_token": CARD_TOKEN,
+            "data": {"invoice_id": 4512, "card_token": CARD_TOKEN, "status": "PAID"},
+        }
+
+        with mock.patch.object(dev_server, "call_tokens", return_value=(200, answer_from_getpayin)):
+            status, answer = self.call("/charge", {"card_id": card_id, "amount": "1"})
+
+        self.assertEqual(status, 200)
+        self.assertNotIn(CARD_TOKEN, json.dumps(answer))
+        self.assertEqual(answer["data"]["invoice_id"], 4512)
 
     def test_a_revoke_with_a_token_instead_of_an_id_changes_nothing(self) -> None:
         self.keep()

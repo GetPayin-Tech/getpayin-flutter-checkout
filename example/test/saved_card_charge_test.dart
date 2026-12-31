@@ -5,6 +5,19 @@ import 'package:getpayin_checkout_example/saved_card_charge.dart';
 /// The harness's server hands on GetPayIn's answer to a token charge with a 200, whatever
 /// GetPayIn said, so only the answer's own `success` tells a charge from a decline.
 void main() {
+  test('the charge names the card by its id', () {
+    final request = savedCardChargeRequest(
+      card: const SavedCard(id: 'card-id-1', last4: '4242'),
+      amount: '97.42',
+      currency: 'USD',
+      title: 'Order',
+      publicBase: 'https://example.test',
+    );
+
+    expect(request['card_id'], 'card-id-1');
+    expect(request.keys, isNot(contains('card_token')));
+  });
+
   test('a decline is not paid, though it came with a 200', () {
     final result = readSavedCardCharge(<String, Object?>{
       'success': false,
