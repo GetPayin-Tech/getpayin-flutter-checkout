@@ -20,6 +20,7 @@ Future<void> pay(Payment payment) async {
     OpenCheckoutOptions(
       returnUrl: 'myapp://payment-return',
       expectedInvoiceId: payment.invoiceId,
+      expectedReturnState: payment.returnState,
     ),
   );
 

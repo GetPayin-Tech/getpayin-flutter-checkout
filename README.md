@@ -120,6 +120,7 @@ final result = session == null
         OpenCheckoutOptions(
           returnUrl: 'myapp://payment-return',
           expectedInvoiceId: payment.invoiceId,
+          expectedReturnState: payment.returnState,
         ),
       )
     : await GetPayInPaymentSheet.show(
@@ -128,6 +129,7 @@ final result = session == null
           session: session,
           fieldsPageUrl: 'https://shop.example.com/paylink-fields.html',
           returnUrl: 'myapp://payment-return',
+          expectedReturnState: payment.returnState,
           amountLabel: r'$97.42',
           wallets: const [PaymentWallet.applePay, PaymentWallet.googlePay],
         ),

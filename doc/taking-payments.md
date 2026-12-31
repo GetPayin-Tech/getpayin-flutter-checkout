@@ -232,6 +232,7 @@ class CheckoutPage extends StatelessWidget {
         checkoutUrl: payment.checkoutUrl,
         returnUrl: 'myapp://payment-return',
         expectedInvoiceId: payment.invoiceId,
+        expectedReturnState: payment.returnState,
         onComplete: (result) => Navigator.of(context).pop(result),
         onLoadError: (message, detail) {
           if (kDebugMode) {
