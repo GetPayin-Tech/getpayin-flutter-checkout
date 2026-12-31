@@ -112,6 +112,9 @@ class CardFieldsController extends ChangeNotifier {
   bool _disposed = false;
   CardFieldsSnapshot _snapshot = const CardFieldsSnapshot();
 
+  /// How many times the page has started loading, for a charge that waits on the page.
+  int _pageLoads = 0;
+
   /// The code sent with the charge in flight, which its answer has to carry back.
   String? _attempt;
 
@@ -154,6 +157,10 @@ class CardFieldsController extends ChangeNotifier {
   /// Does nothing while a charge is already running: GetPayIn refuses the second one with
   /// `in_progress` anyway, and a payer who taps twice should not be told their payment
   /// failed.
+  ///
+  /// Asking the page where it is takes a moment. If the page started loading again in that
+  /// moment, or the box is no longer complete, or the payer withdrew the consent to keep the
+  /// card, nothing is charged.
   Future<void> pay({BillingDetails? billing}) async {
     if (!isComplete || isCharging || isAuthenticating) {
       return;
@@ -163,6 +170,8 @@ class CardFieldsController extends ChangeNotifier {
       return;
     }
 
+    final loadsBefore = _pageLoads;
+
     if (!await _pageIsOnOrigin()) {
       _pageNotLoaded(_wrongAddressMessage);
 
@@ -170,6 +179,12 @@ class CardFieldsController extends ChangeNotifier {
     }
 
     if (_disposed || isCharging || isAuthenticating) {
+      return;
+    }
+
+    if (_pageLoads != loadsBefore ||
+        !isComplete ||
+        (keepsTheCard && !_snapshot.hasConsent)) {
       return;
     }
 
@@ -375,6 +390,8 @@ class CardFieldsController extends ChangeNotifier {
   /// before that. Holding instead left the payer on an empty form with Pay off and Back
   /// refused, waiting for an answer nothing could send.
   void _pageLoading() {
+    _pageLoads += 1;
+
     if (_disposed) {
       return;
     }

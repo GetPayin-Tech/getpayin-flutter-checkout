@@ -224,6 +224,73 @@ void main() {
       expect(result.message, closedByPayerMessage);
     });
 
+    test(
+        'is unconfirmed when it closes after another link in the return scheme',
+        () async {
+      final phone = FakePhone(
+        onOpened: (phone) {
+          phone.deliver('myapp://orders/1');
+          phone.dismiss();
+        },
+      );
+
+      final result =
+          await runBrowserCheckout(testRequest(), ports: phone.ports);
+
+      expect(result.status, CheckoutStatus.notPaid);
+      expect(result.code, CheckoutResultCode.outcomeUnknown);
+    });
+
+    test(
+        "is unconfirmed when it closes after a link in one of the app's schemes",
+        () async {
+      final phone = FakePhone(
+        onOpened: (phone) {
+          phone.deliver('com.shop.app://orders/1');
+          phone.dismiss();
+        },
+      );
+
+      final result = await runBrowserCheckout(
+        testRequest(ownSchemes: <String>['com.shop.app']),
+        ports: phone.ports,
+      );
+
+      expect(result.code, CheckoutResultCode.outcomeUnknown);
+    });
+
+    test('is cancelled when it closes after a link in no scheme of the app',
+        () async {
+      final phone = FakePhone(
+        onOpened: (phone) {
+          phone.deliver('com.shop.app://orders/1');
+          phone.dismiss();
+        },
+      );
+
+      final result =
+          await runBrowserCheckout(testRequest(), ports: phone.ports);
+
+      expect(result.status, CheckoutStatus.cancelled);
+    });
+
+    test(
+        'reports a paid result as outcomeUnknown after another app link that '
+        'says success=1', () async {
+      final phone = FakePhone(
+        onOpened: (phone) {
+          phone.deliver('myapp://orders/1?success=1');
+          phone.deliver(returnLink('success=1&invoice_id=B-9'));
+        },
+      );
+
+      final result =
+          await runBrowserCheckout(testRequest(), ports: phone.ports);
+
+      expect(result.status, CheckoutStatus.notPaid);
+      expect(result.code, CheckoutResultCode.outcomeUnknown);
+    });
+
     /*
      * A server that cannot say how a charge ended answers with a link that names the
      * invoice and carries no `success`. That is this checkout answering, with a result

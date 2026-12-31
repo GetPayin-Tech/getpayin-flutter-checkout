@@ -485,6 +485,13 @@ class _GetPayInPaymentSheetState extends State<GetPayInPaymentSheet> {
   /// from it other than paid can be trusted to be one.
   bool _walletUnversioned = false;
 
+  /// True once a link that reported a payment with `success=1` was passed over.
+  ///
+  /// It belongs to the sheet rather than to a wallet button, which is replaced after a
+  /// decline. A paid answer after it, from any button or from the card box, is reported as
+  /// not paid with [CheckoutResultCode.outcomeUnknown], for your server to confirm.
+  bool _paidLinkPassedOver = false;
+
   /// A failure that means the card box cannot run, kept while another payment is in flight.
   ///
   /// The box loads behind the first screen, so it can fail while the wallet or a saved card
@@ -564,15 +571,18 @@ class _GetPayInPaymentSheetState extends State<GetPayInPaymentSheet> {
       _config.onDiagnostic?.call(describeFieldsEvent(event));
 
   void _onPayment(FieldsPayment payment) {
-    _settle(
-      resultFromPayment(
-        payment,
-        expectedInvoiceId: _config._invoiceToBind,
-        expectedReturnState: _config.expectedReturnState,
-        strings: _config.strings,
-      ),
+    final answer = resultFromPayment(
+      payment,
+      expectedInvoiceId: _config._invoiceToBind,
+      expectedReturnState: _config.expectedReturnState,
+      strings: _config.strings,
     );
+
+    _settle(_paidLinkPassedOver ? unconfirmedIfPaid(answer) : answer);
   }
+
+  /// Notes that the wallet button passed over a link that reported a payment.
+  void _onWalletPassedOverPayment() => _paidLinkPassedOver = true;
 
   /// True from when the gateway has the charge until it answers.
   ///
@@ -1038,10 +1048,12 @@ class _GetPayInPaymentSheetState extends State<GetPayInPaymentSheet> {
   ///
   /// After a charge from a page that stated no version, any answer but paid ends the sheet
   /// unconfirmed, never offered again: that page reads a held payment as a decline.
-  void _onWalletResult(CheckoutResult answer) {
+  void _onWalletResult(CheckoutResult reported) {
     if (_finished) {
       return;
     }
+
+    final answer = _paidLinkPassedOver ? unconfirmedIfPaid(reported) : reported;
 
     final unversioned =
         _walletUnversioned && answer.status != CheckoutStatus.paid;
@@ -1494,6 +1506,7 @@ class _GetPayInPaymentSheetState extends State<GetPayInPaymentSheet> {
           onPaused: _onWalletPaused,
           onUnavailable: _onWalletUnavailable,
           onChallenge: _onWalletChallenge,
+          onPassedOverPayment: _onWalletPassedOverPayment,
         ),
       ),
     );

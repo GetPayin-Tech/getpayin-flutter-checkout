@@ -19,6 +19,7 @@ class _Harness {
       onComplete: results.add,
       onExternal: external.add,
       onPassedOver: () => passedOver += 1,
+      onPassedOverPayment: () => passedOverPayment += 1,
     );
   }
 
@@ -26,6 +27,7 @@ class _Harness {
   final List<CheckoutResult> results = <CheckoutResult>[];
   final List<String> external = <String>[];
   int passedOver = 0;
+  int passedOverPayment = 0;
 
   bool navigate(String url) =>
       handler(NavigationRequestInfo(url: url, isTopFrame: true));
@@ -86,10 +88,8 @@ void main() {
       expect(harness.results.single.invoiceId, 'INV-1');
     });
 
-    /*
-     * Once the checkout has passed over a link that says `success=1`, a later paid result is
-     * left for the merchant's server to confirm.
-     */
+    /// Once the checkout has passed over a link that says `success=1`, a later paid result is
+    /// left for the merchant's server to confirm.
     test('reports a paid result as outcomeUnknown after a success=1 link', () {
       final harness = _Harness(expectedInvoiceId: 'INV-1');
 
@@ -104,6 +104,11 @@ void main() {
 
       expect(harness.results.single.status, CheckoutStatus.notPaid);
       expect(harness.results.single.code, CheckoutResultCode.outcomeUnknown);
+      expect(
+        harness.results.single.message,
+        'The checkout could not confirm the result. Confirm the invoice on your '
+        'server before you treat it as paid.',
+      );
       expect(harness.results.single.invoiceId, 'INV-1');
     });
 
@@ -233,6 +238,65 @@ void main() {
       expect(harness.navigateInFrame('mybank://authorise/3ds/9'), isFalse);
       expect(harness.results, isEmpty);
       expect(harness.external, isEmpty);
+    });
+
+    /// The return scheme and the app's own schemes are not for the page to use. A link in one
+    /// of them that is not the return link is refused, and counts as passed over.
+    test('counts a refused link in the return scheme as passed over', () {
+      final harness = _Harness();
+
+      expect(harness.navigate('myapp://orders/1'), isFalse);
+      expect(harness.passedOver, 1);
+      expect(harness.passedOverPayment, 0);
+    });
+
+    test("counts a refused link in one of the app's schemes as passed over",
+        () {
+      final harness = _Harness(ownSchemes: <String>['com.shop.app']);
+
+      expect(harness.navigate('com.shop.app://orders/1'), isFalse);
+      expect(harness.passedOver, 1);
+    });
+
+    test('counts the return link from a frame as passed over', () {
+      final harness = _Harness();
+
+      expect(harness.navigateInFrame(returnLink('success=0')), isFalse);
+      expect(harness.passedOver, 1);
+      expect(harness.results, isEmpty);
+    });
+
+    test('reads a paid result as outcomeUnknown after a refused success=1 link',
+        () {
+      final harness = _Harness();
+
+      harness.navigate('myapp://orders/1?success=1');
+      harness.navigateInFrame(returnLink('success=1&invoice_id=4512'));
+
+      expect(harness.passedOverPayment, 2);
+
+      harness.navigate(returnLink('success=1&invoice_id=4512'));
+
+      expect(harness.results.single.status, CheckoutStatus.notPaid);
+      expect(harness.results.single.code, CheckoutResultCode.outcomeUnknown);
+    });
+
+    test('does not count a refused link that is neither of those', () {
+      final harness = _Harness();
+
+      harness.navigate('market://details?id=com.bank');
+      harness.navigate('javascript:alert(1)');
+
+      expect(harness.passedOver, 0);
+    });
+
+    test('does not count a link after the checkout has ended', () {
+      final harness = _Harness();
+
+      harness.navigate(returnLink('success=1'));
+      harness.navigate('myapp://orders/1');
+
+      expect(harness.passedOver, 0);
     });
 
     test('still loads ordinary web content inside a frame', () {

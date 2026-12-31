@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:getpayin_checkout/getpayin_checkout.dart';
+import 'package:getpayin_checkout/src/core/navigation.dart';
 import 'package:getpayin_checkout/src/sessions/browser_session.dart';
 import 'package:getpayin_checkout/src/sessions/deep_link.dart';
 import 'package:getpayin_checkout/src/sessions/watcher.dart';
@@ -117,7 +118,9 @@ class FakePhone {
   Object? closeFailure;
 
   String? _returnUrl;
+  List<String> _ownSchemes = const <String>[];
   void Function(String url)? _onMatch;
+  void Function(String url)? _onOtherAppLink;
   void Function()? _onDismissed;
 
   /// The ports [runBrowserCheckout] is given.
@@ -133,8 +136,21 @@ class FakePhone {
   void deliver(String url) {
     final returnUrl = _returnUrl;
 
-    if (returnUrl != null && matchesReturnUrl(url, returnUrl)) {
+    if (returnUrl == null) {
+      return;
+    }
+
+    if (matchesReturnUrl(url, returnUrl)) {
       _onMatch?.call(url);
+    } else if (isOwnSchemeLink(
+      url,
+      NavigationContext(
+        returnUrl: returnUrl,
+        ownSchemes: _ownSchemes,
+        isTopFrame: true,
+      ),
+    )) {
+      _onOtherAppLink?.call(url);
     }
   }
 
@@ -164,9 +180,15 @@ class FakePhone {
   }
 
   CheckoutWatcher _watchReturnLink(
-      String returnUrl, void Function(String url) onMatch) {
+    String returnUrl,
+    void Function(String url) onMatch, {
+    void Function(String url)? onOtherAppLink,
+    List<String> ownSchemes = const <String>[],
+  }) {
     _returnUrl = returnUrl;
     _onMatch = onMatch;
+    _onOtherAppLink = onOtherAppLink;
+    _ownSchemes = ownSchemes;
 
     return CallbackWatcher(() => stops += 1);
   }

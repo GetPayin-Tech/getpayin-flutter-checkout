@@ -50,6 +50,7 @@ class CheckoutNavigationHandler {
     this.expectedReturnState,
     this.ownSchemes = const <String>[],
     this.onPassedOver,
+    this.onPassedOverPayment,
   });
 
   /// The link that ends this checkout.
@@ -67,7 +68,16 @@ class CheckoutNavigationHandler {
   /// The real payment may still be running when it is, so a checkout that then ends with no
   /// answer of its own is one nobody can confirm: report it as
   /// [CheckoutResultCode.outcomeUnknown], never as cancelled.
+  ///
+  /// Also called for a link in the return scheme or one of [ownSchemes] that is not the exact
+  /// return link, and for the exact return link when it comes from a frame inside the page.
   final VoidCallback? onPassedOver;
+
+  /// Called each time a link that was passed over reports a payment with `success=1`.
+  ///
+  /// A paid result for this checkout after one is left for your server to confirm, and so is
+  /// one from any other way of paying on the same screen.
+  final VoidCallback? onPassedOverPayment;
 
   /// Every other scheme the host app answers to; refused like the return link's scheme.
   final List<String> ownSchemes;
@@ -86,19 +96,27 @@ class CheckoutNavigationHandler {
   /// [CheckoutResultCode.outcomeUnknown], for your server to confirm.
   bool _passedOverPayment = false;
 
+  /// Records that [url] was passed over, and that it reported a payment when it did.
+  void _notePassedOver(String url) {
+    if (returnLinkReportsPayment(url)) {
+      _passedOverPayment = true;
+      onPassedOverPayment?.call();
+    }
+
+    onPassedOver?.call();
+  }
+
   /// Answers the web view's navigation delegate: true to let the navigation happen.
   ///
   /// False stops it, either because something other than the web view is handling it or
   /// because it was refused.
   bool call(NavigationRequestInfo request) {
-    final verdict = classifyNavigation(
-      request.url,
-      NavigationContext(
-        returnUrl: returnUrl,
-        ownSchemes: ownSchemes,
-        isTopFrame: request.isTopFrame,
-      ),
+    final context = NavigationContext(
+      returnUrl: returnUrl,
+      ownSchemes: ownSchemes,
+      isTopFrame: request.isTopFrame,
     );
+    final verdict = classifyNavigation(request.url, context);
 
     if (verdict == NavigationVerdict.endCheckout) {
       if (!_completed &&
@@ -113,9 +131,7 @@ class CheckoutNavigationHandler {
           );
         }
 
-        _passedOverPayment =
-            _passedOverPayment || returnLinkReportsPayment(request.url);
-        onPassedOver?.call();
+        _notePassedOver(request.url);
       } else if (!_completed) {
         _completed = true;
 
@@ -139,6 +155,13 @@ class CheckoutNavigationHandler {
       onExternal(request.url);
 
       return false;
+    }
+
+    if (verdict == NavigationVerdict.block &&
+        !_completed &&
+        (matchesReturnUrl(request.url, returnUrl) ||
+            isOwnSchemeLink(request.url, context))) {
+      _notePassedOver(request.url);
     }
 
     // In a debug build only, and without what followed the address: a bank's link can carry

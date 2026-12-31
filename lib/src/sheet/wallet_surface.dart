@@ -41,6 +41,7 @@ class WalletSurface extends StatefulWidget {
     this.onPaused,
     this.onUnavailable,
     this.onChallenge,
+    this.onPassedOverPayment,
     this.pageHeaders = const <String, String>{},
     this.expectedInvoiceId,
     this.expectedReturnState,
@@ -149,6 +150,14 @@ class WalletSurface extends StatefulWidget {
   /// while the surface is on screen and before its charge is marked.
   final ValueChanged<bool>? onChallenge;
 
+  /// Called each time the surface passes over a link that reports a payment with `success=1`.
+  ///
+  /// The link was not this payment's answer, so nothing was settled. A paid result after one
+  /// is left for your server to confirm, whichever way the payer paid it. Keep the mark where
+  /// it outlives the surface: a surface that is replaced after a decline takes its own with
+  /// it.
+  final VoidCallback? onPassedOverPayment;
+
   /// How tall the button is drawn.
   final double height;
 
@@ -179,6 +188,7 @@ class _WalletSurfaceState extends State<WalletSurface> {
     expectedReturnState: widget.expectedReturnState,
     ownSchemes: resolveOwnSchemes(widget.ownSchemes),
     onComplete: (result) => widget.onComplete(result),
+    onPassedOverPayment: () => widget.onPassedOverPayment?.call(),
     onExternal: (url) {
       if (kDebugMode) {
         debugPrint('GetPayIn wallet: refused a link to ${linkForLog(url)}');

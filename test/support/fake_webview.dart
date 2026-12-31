@@ -286,8 +286,15 @@ class FakeWebViewController extends PlatformWebViewController {
   String get reportedAddress =>
       noAddress ? '' : address ?? loaded.lastOrNull?.toString() ?? '';
 
+  /// Set to hold the answer to the address question until it completes.
+  Future<void>? holdAddress;
+
   @override
-  Future<String?> currentUrl() async => noAddress ? null : reportedAddress;
+  Future<String?> currentUrl() async {
+    await holdAddress;
+
+    return noAddress ? null : reportedAddress;
+  }
 
   @override
   Future<Object> runJavaScriptReturningResult(String javaScript) async {

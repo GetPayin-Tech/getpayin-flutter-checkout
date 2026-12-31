@@ -1481,6 +1481,58 @@ void main() {
       );
     });
 
+    /// The wallet passes over a link that says `success=1` for another invoice, then declines,
+    /// and a new button takes its place. A paid answer from that button is left for your
+    /// server to confirm, so the mark belongs to the sheet and not to one button.
+    testWidgets(
+        'reports a paid wallet as unconfirmed after a paid link and a decline',
+        (tester) async {
+      declareHostAppSchemes(const <String>['myapp']);
+
+      final pending = await openSheet(tester, configuration());
+
+      await walletSurface().navigate(returnLink('success=1&invoice_id=11111'));
+      await pumpFrames(tester);
+      await walletSurface().navigate(
+        returnLink('success=0&invoice_id=90210&message=Declined'),
+      );
+      await pumpFrames(tester);
+      await walletSurface().navigate(returnLink('success=1&invoice_id=90210'));
+      await pumpFrames(tester);
+
+      final result = await pending;
+
+      expect(result.status, CheckoutStatus.notPaid);
+      expect(result.code, CheckoutResultCode.outcomeUnknown);
+    });
+
+    /// A card answer that comes after a wallet passed over a link saying `success=1`.
+    testWidgets('reports a paid card as unconfirmed after a paid link',
+        (tester) async {
+      declareHostAppSchemes(const <String>['myapp']);
+
+      final pending = await openSheet(tester, configuration());
+
+      await walletSurface().navigate(returnLink('success=1&invoice_id=11111'));
+      await pumpFrames(tester);
+      await tester.tap(find.text(const PaymentSheetStrings().newCard));
+      await pumpFrames(tester);
+      await completeTheCard(tester);
+      await tester.tap(find.text(r'Pay $97.42'));
+      await pumpFrames(tester);
+      answerTheCharge(<String, Object?>{
+        'success': true,
+        'invoiceId': 90210,
+        'paidStatus': 'PAID',
+      });
+      await pumpFrames(tester);
+
+      final result = await pending;
+
+      expect(result.status, CheckoutStatus.notPaid);
+      expect(result.code, CheckoutResultCode.outcomeUnknown);
+    });
+
     testWidgets('still falls back when the charge had not started',
         (tester) async {
       await openSheet(tester, configuration(), withProvider: true);
@@ -3603,6 +3655,30 @@ void main() {
         CheckoutResultCode.outcomeUnknown,
         reason: 'the page that sent the charge is gone, so its answer cannot '
             'reach this sheet',
+      );
+    });
+
+    /// The card box asks its page where it is before it charges. A page that loads again in
+    /// that moment has no fields, so nothing is charged.
+    testWidgets('does not charge when its page loads again before it charges',
+        (tester) async {
+      await openSheet(tester, configuration());
+      await tester.tap(find.text(const PaymentSheetStrings().newCard));
+      await pumpFrames(tester);
+      await completeTheCard(tester);
+
+      final held = Completer<void>();
+
+      cardBox().holdAddress = held.future;
+      await tester.tap(find.text(r'Pay $97.42'));
+      await tester.pump();
+      cardBox().navigation?.onPageStarted?.call(testFieldsPageUrl);
+      held.complete();
+      await pumpFrames(tester);
+
+      expect(
+        cardBox().scripts.where((script) => script.contains('.pay(')),
+        isEmpty,
       );
     });
 

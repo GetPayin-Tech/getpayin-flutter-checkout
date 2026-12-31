@@ -295,4 +295,46 @@ void main() {
       watching.stop();
     });
   });
+
+  group('a link that is not the return link', () {
+    test("goes to the other-link callback when it is in the app's scheme",
+        () async {
+      final watcher = ReturnLinkWatcher(source: links.source);
+      final matched = <String>[];
+      final others = <String>[];
+      final watching = watcher.watch(
+        testReturnUrl,
+        matched.add,
+        onOtherAppLink: others.add,
+        ownSchemes: const <String>['com.shop.app'],
+      );
+
+      await flush();
+      links.emit('myapp://orders/1');
+      links.emit('com.shop.app://orders/2');
+      links.emit('https://example.com/page');
+      await flush();
+
+      expect(matched, isEmpty);
+      expect(others, <String>['myapp://orders/1', 'com.shop.app://orders/2']);
+      watching.stop();
+    });
+
+    test('is not passed on after the watch has stopped', () async {
+      final watcher = ReturnLinkWatcher(source: links.source);
+      final others = <String>[];
+      final watching = watcher.watch(
+        testReturnUrl,
+        (_) {},
+        onOtherAppLink: others.add,
+      );
+
+      await flush();
+      watching.stop();
+      links.emit('myapp://orders/1');
+      await flush();
+
+      expect(others, isEmpty);
+    });
+  });
 }

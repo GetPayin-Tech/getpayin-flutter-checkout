@@ -421,8 +421,8 @@ CheckoutResult resolveReturn(
 }
 
 const String _outcomeUnknownMessage =
-    'The checkout passed over a return link that reported a payment, so a later result cannot '
-    'be confirmed here. Confirm the invoice on your server before you treat it as paid.';
+    'The checkout could not confirm the result. Confirm the invoice on your server before you '
+    'treat it as paid.';
 
 /// True when [url] reports a payment with `success=1`.
 ///

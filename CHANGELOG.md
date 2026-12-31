@@ -101,6 +101,18 @@ for the payment sheet, make a new copy with `tool/write_fields_page.dart` (or ta
   result is reported as `notPaid` with `outcomeUnknown`, so your server confirms the
   invoice. This covers the in-app checkout view, `GetPayInCheckout.open`, the browser
   sheet and the wallet button.
+- The payment sheet keeps that mark for the whole sheet, so it still applies after a wallet
+  decline puts a new wallet button on screen, and to a paid answer from the card box.
+- A link in the return scheme or in one of your app's own schemes that is not the return
+  link, and the return link itself when it comes from a frame inside the page, counts as a
+  link passed over: closing the checkout afterward is reported as `outcomeUnknown`, and
+  one that says `success=1` marks any later paid result the same way. This applies to the
+  in-app checkout view, the wallet button and the browser sheet.
+- The card box checks again, after asking the page where it is, that the card form is still
+  complete and that the page has not started loading again, before it takes a payment.
+- The result for a paid answer that your server has to confirm now reads: "The checkout
+  could not confirm the result. Confirm the invoice on your server before you treat it as
+  paid."
 - The card box starts only after the card page's address is on the origin of the session,
   and checks the address again before it takes a payment. A page on another address ends
   the box the same way a page that did not load does.
