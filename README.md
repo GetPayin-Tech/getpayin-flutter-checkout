@@ -161,6 +161,9 @@ not in the result the app gets. See [Saving a card](doc/saving-a-card.md).
 | [Troubleshooting](doc/troubleshooting.md)  | The failures that are silent: no wallet button, HTTP 403, a blank screen.                  |
 | [Architecture](doc/architecture.md)        | How the package is laid out and why, for anyone changing it.                               |
 
+The server API your backend calls is documented in the GetPayIn integration docs:
+<https://pay.getpayin.com/docs/integration>
+
 Coming from the Expo package?
 [`@getpayin/expo-checkout`](https://www.npmjs.com/package/@getpayin/expo-checkout) is the
 same checkout with the same rules, and
