@@ -41,7 +41,8 @@ typedef CheckoutLoadErrorCallback = void Function(
 /// No JavaScript channel is registered on this web view and `runJavaScript` is never called
 /// on it, because WebKit turns Apple Pay off on any page the host app has added scripts to.
 ///
-/// An unusable [checkoutUrl], [returnUrl] or [expectedInvoiceId] is reported through
+/// An unusable [checkoutUrl], [returnUrl], [expectedInvoiceId] or
+/// [expectedReturnState] is reported through
 /// [onLoadError] rather than thrown. They arrive from a server at runtime, and a bad one
 /// should not take the screen down with it.
 class GetPayInCheckoutView extends StatefulWidget {
@@ -51,6 +52,7 @@ class GetPayInCheckoutView extends StatefulWidget {
     required this.returnUrl,
     required this.onComplete,
     this.expectedInvoiceId,
+    this.expectedReturnState,
     this.ownSchemes = const <String>[],
     this.loadErrorMessage,
     this.linkErrorMessage,
@@ -70,6 +72,12 @@ class GetPayInCheckoutView extends StatefulWidget {
   ///
   /// See [CheckoutOptions.expectedInvoiceId] for what is accepted and why it matters.
   final Object? expectedInvoiceId;
+
+  /// The `return_state` your server sent on `/init`, which a return link has to carry.
+  ///
+  /// See [CheckoutOptions.expectedReturnState]. Refused through [onLoadError] when it is not
+  /// what the server accepts.
+  final String? expectedReturnState;
 
   /// Other URL schemes this app answers to, on top of the ones declared app-wide.
   final List<String> ownSchemes;
@@ -134,7 +142,8 @@ class _GetPayInCheckoutViewState extends State<GetPayInCheckoutView> {
 
     if (oldWidget.checkoutUrl != widget.checkoutUrl ||
         oldWidget.returnUrl != widget.returnUrl ||
-        oldWidget.expectedInvoiceId != widget.expectedInvoiceId) {
+        oldWidget.expectedInvoiceId != widget.expectedInvoiceId ||
+        oldWidget.expectedReturnState != widget.expectedReturnState) {
       _startCheckout();
     }
   }
@@ -149,6 +158,7 @@ class _GetPayInCheckoutViewState extends State<GetPayInCheckoutView> {
       widget.checkoutUrl,
       widget.returnUrl,
       _boundInvoiceId,
+      widget.expectedReturnState,
     );
     final settings = buildCheckoutWebViewSettings(currentPlatformName());
     final controller = WebViewController();
@@ -166,6 +176,7 @@ class _GetPayInCheckoutViewState extends State<GetPayInCheckoutView> {
     _handler = CheckoutNavigationHandler(
       returnUrl: source.returnUrl,
       expectedInvoiceId: source.expectedInvoiceId,
+      expectedReturnState: source.expectedReturnState,
       ownSchemes: resolveOwnSchemes(widget.ownSchemes),
       onComplete: (result) => widget.onComplete(result),
       onExternal: _handToPhone,

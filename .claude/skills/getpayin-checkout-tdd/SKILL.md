@@ -93,7 +93,7 @@ returnLinkWatcher = ReturnLinkWatcher(source: FakeDeepLinks().source);
 Write the failing test first, and say in its name what the bug was. Two tests here exist
 because they caught real ones, and both read as statements about behaviour:
 
-- `test/launch_url_test.dart`: a forged link that cold-starts the app must never settle the
+- `test/launch_url_test.dart`: a link that cold-starts the app must never settle the
   next checkout.
 - `test/return_url_spoofing_test.dart`: a link that merely looks like the return link must
   not pass as one.

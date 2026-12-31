@@ -97,6 +97,18 @@ bool _isOwnScheme(String scheme, NavigationContext context) {
       context.ownSchemes.any((own) => normalizeScheme(own) == scheme);
 }
 
+/// True when [url] is in the return link's scheme or one of the app's own schemes, and is not
+/// the exact return link.
+bool isOwnSchemeLink(String url, NavigationContext context) {
+  if (matchesReturnUrl(url, context.returnUrl)) {
+    return false;
+  }
+
+  final parsed = parseUrl(url);
+
+  return parsed != null && _isOwnScheme(parsed.scheme, context);
+}
+
 /// Decides how one navigation request is handled.
 ///
 /// [NavigationVerdict.endCheckout] ends the checkout. [NavigationVerdict.load] stays in the

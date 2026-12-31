@@ -47,8 +47,10 @@ class CheckoutNavigationHandler {
     required this.onComplete,
     required this.onExternal,
     this.expectedInvoiceId,
+    this.expectedReturnState,
     this.ownSchemes = const <String>[],
     this.onPassedOver,
+    this.onPassedOverPayment,
   });
 
   /// The link that ends this checkout.
@@ -57,12 +59,25 @@ class CheckoutNavigationHandler {
   /// The invoice this checkout is bound to, if any.
   final Object? expectedInvoiceId;
 
-  /// Called each time a return link that names another invoice, or none, is passed over.
+  /// The `return_state` a return link has to carry to be this checkout's answer.
+  final String? expectedReturnState;
+
+  /// Called each time a return link that names another invoice, or none, or does not carry
+  /// the expected `return_state`, is passed over.
   ///
   /// The real payment may still be running when it is, so a checkout that then ends with no
   /// answer of its own is one nobody can confirm: report it as
   /// [CheckoutResultCode.outcomeUnknown], never as cancelled.
+  ///
+  /// Also called for a link in the return scheme or one of [ownSchemes] that is not the exact
+  /// return link, and for the exact return link when it comes from a frame inside the page.
   final VoidCallback? onPassedOver;
+
+  /// Called each time a link that was passed over reports a payment with `success=1`.
+  ///
+  /// A paid result for this checkout after one is left for your server to confirm, and so is
+  /// one from any other way of paying on the same screen.
+  final VoidCallback? onPassedOverPayment;
 
   /// Every other scheme the host app answers to; refused like the return link's scheme.
   final List<String> ownSchemes;
@@ -75,35 +90,58 @@ class CheckoutNavigationHandler {
 
   bool _completed = false;
 
+  /// Whether a return link that reported a payment (`success=1`) has been passed over.
+  ///
+  /// Once it has, a paid result for this checkout is reported as not paid with
+  /// [CheckoutResultCode.outcomeUnknown], for your server to confirm.
+  bool _passedOverPayment = false;
+
+  /// Records that [url] was passed over, and that it reported a payment when it did.
+  void _notePassedOver(String url) {
+    if (returnLinkReportsPayment(url)) {
+      _passedOverPayment = true;
+      onPassedOverPayment?.call();
+    }
+
+    onPassedOver?.call();
+  }
+
   /// Answers the web view's navigation delegate: true to let the navigation happen.
   ///
   /// False stops it, either because something other than the web view is handling it or
   /// because it was refused.
   bool call(NavigationRequestInfo request) {
-    final verdict = classifyNavigation(
-      request.url,
-      NavigationContext(
-        returnUrl: returnUrl,
-        ownSchemes: ownSchemes,
-        isTopFrame: request.isTopFrame,
-      ),
+    final context = NavigationContext(
+      returnUrl: returnUrl,
+      ownSchemes: ownSchemes,
+      isTopFrame: request.isTopFrame,
     );
+    final verdict = classifyNavigation(request.url, context);
 
     if (verdict == NavigationVerdict.endCheckout) {
       if (!_completed &&
           !returnLinkAnswers(request.url,
-              expectedInvoiceId: expectedInvoiceId)) {
+              expectedInvoiceId: expectedInvoiceId,
+              expectedReturnState: expectedReturnState)) {
         if (kDebugMode) {
           debugPrint(
-            'GetPayIn: passed over a return link that names another invoice, or none',
+            returnStateMatches(request.url, expectedReturnState)
+                ? 'GetPayIn: passed over a return link that names another invoice, or none'
+                : 'GetPayIn: passed over a return link that does not carry the expected state',
           );
         }
 
-        onPassedOver?.call();
+        _notePassedOver(request.url);
       } else if (!_completed) {
         _completed = true;
-        onComplete(
-            resolveReturn(request.url, expectedInvoiceId: expectedInvoiceId));
+
+        final result = resolveReturn(
+          request.url,
+          expectedInvoiceId: expectedInvoiceId,
+          expectedReturnState: expectedReturnState,
+        );
+
+        onComplete(_passedOverPayment ? unconfirmedIfPaid(result) : result);
       } else if (kDebugMode) {
         debugPrint(
           'GetPayIn: dropped a second return link; the checkout had already ended',
@@ -117,6 +155,13 @@ class CheckoutNavigationHandler {
       onExternal(request.url);
 
       return false;
+    }
+
+    if (verdict == NavigationVerdict.block &&
+        !_completed &&
+        (matchesReturnUrl(request.url, returnUrl) ||
+            isOwnSchemeLink(request.url, context))) {
+      _notePassedOver(request.url);
     }
 
     // In a debug build only, and without what followed the address: a bank's link can carry

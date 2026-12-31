@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import '../errors.dart';
 import 'invoice_id.dart';
+import 'return_url.dart';
 import 'url.dart';
 
 /// Checks the checkout URL before anything is drawn, and hands back the trimmed value.
@@ -77,6 +78,30 @@ String? assertExpectedInvoiceId(Object? expectedInvoiceId) {
     'expectedInvoiceId must be the invoice_id your server received from init, as text or a '
     'whole number; received ${_describeValue(expectedInvoiceId)}. Leave it out only if you '
     'have no invoice id at all.',
+  );
+}
+
+/// Checks the `return_state` a checkout expects, and hands back the text it is compared as.
+///
+/// Only null means "no state expected". Anything else that is not 1 to 128 letters, digits,
+/// `-` and `_` is refused, because taking it as "not given" would turn off the check the app
+/// asked for, and a value the server would never have accepted could never match a link.
+///
+/// Throws [GetPayInConfigError] for a value the server would refuse.
+String? assertExpectedReturnState(Object? expectedReturnState) {
+  if (expectedReturnState == null) {
+    return null;
+  }
+
+  if (expectedReturnState is String &&
+      returnStatePattern.hasMatch(expectedReturnState)) {
+    return expectedReturnState;
+  }
+
+  throw GetPayInConfigError(
+    'expectedReturnState must be the return_state your server sent to init: 1 to 128 '
+    'letters, digits, "-" and "_"; received ${_describeValue(expectedReturnState)}. Leave it '
+    'out only if you sent none.',
   );
 }
 

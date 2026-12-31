@@ -19,7 +19,7 @@ import 'sheet_style.dart';
 ///
 /// The box is a web view because the card number and security code have to be rendered by
 /// the gateway, and nothing else on the sheet is. This owns the whole of that boundary:
-/// Flutter asks it to pay, it answers with what PayLink said.
+/// Flutter asks it to pay, it answers with what GetPayIn said.
 ///
 /// Scripting this web view is deliberate and safe, unlike the hosted checkout's: the page
 /// here shows no wallet, and WebKit only turns Apple Pay off on a page the host has
@@ -63,7 +63,7 @@ class CardFieldsController extends ChangeNotifier {
 
   /// Whether the box carries the row where the payer agrees to the card being kept.
   ///
-  /// PayLink's own SDK writes that row, wording and all: the card networks want explicit
+  /// GetPayIn's own SDK writes that row, wording and all: the card networks want explicit
   /// agreement before a credential is stored, and only the party that showed the words can
   /// evidence what was agreed to. The sheet says where it goes, never what it says.
   final bool keepsTheCard;
@@ -112,6 +112,9 @@ class CardFieldsController extends ChangeNotifier {
   bool _disposed = false;
   CardFieldsSnapshot _snapshot = const CardFieldsSnapshot();
 
+  /// How many times the page has started loading, for a charge that waits on the page.
+  int _pageLoads = 0;
+
   /// The code sent with the charge in flight, which its answer has to carry back.
   String? _attempt;
 
@@ -151,15 +154,37 @@ class CardFieldsController extends ChangeNotifier {
 
   /// Charges the card in the box.
   ///
-  /// Does nothing while a charge is already running: PayLink refuses the second one with
+  /// Does nothing while a charge is already running: GetPayIn refuses the second one with
   /// `in_progress` anyway, and a payer who taps twice should not be told their payment
   /// failed.
+  ///
+  /// Asking the page where it is takes a moment. If the page started loading again in that
+  /// moment, or the box is no longer complete, or the payer withdrew the consent to keep the
+  /// card, nothing is charged.
   Future<void> pay({BillingDetails? billing}) async {
     if (!isComplete || isCharging || isAuthenticating) {
       return;
     }
 
     if (keepsTheCard && !_snapshot.hasConsent) {
+      return;
+    }
+
+    final loadsBefore = _pageLoads;
+
+    if (!await _pageIsOnOrigin()) {
+      _pageNotLoaded(_wrongAddressMessage);
+
+      return;
+    }
+
+    if (_disposed || isCharging || isAuthenticating) {
+      return;
+    }
+
+    if (_pageLoads != loadsBefore ||
+        !isComplete ||
+        (keepsTheCard && !_snapshot.hasConsent)) {
       return;
     }
 
@@ -254,7 +279,7 @@ class CardFieldsController extends ChangeNotifier {
         NavigationDelegate(
           onNavigationRequest: _judge,
           onPageStarted: (_) => _pageLoading(),
-          onPageFinished: (_) => unawaited(_start()),
+          onPageFinished: (address) => unawaited(_start(address)),
           onWebResourceError: _onLoadError,
           onHttpError: _onHttpError,
         ),
@@ -365,6 +390,8 @@ class CardFieldsController extends ChangeNotifier {
   /// before that. Holding instead left the payer on an empty form with Pay off and Back
   /// refused, waiting for an answer nothing could send.
   void _pageLoading() {
+    _pageLoads += 1;
+
     if (_disposed) {
       return;
     }
@@ -385,7 +412,8 @@ class CardFieldsController extends ChangeNotifier {
     _apply(const CardFieldsSnapshot());
   }
 
-  /// Starts the fields, every time the page finishes loading.
+  /// Starts the fields, every time the page finishes loading, if [address] is on the
+  /// session's origin.
   ///
   /// Every time, because a page that loads again has no fields until it is started, and a
   /// box that skipped it would offer Pay on a page that can no longer take it. A page that
@@ -394,7 +422,13 @@ class CardFieldsController extends ChangeNotifier {
   /// The command answers whether the page has the card page's script at all. An address
   /// that served some other page, such as an error page, which iOS reports with no address
   /// on it, has none, and is a page that did not load whatever its status said.
-  Future<void> _start() async {
+  Future<void> _start(String address) async {
+    if (!session.servesFrom(address)) {
+      _pageNotLoaded(_wrongAddressMessage);
+
+      return;
+    }
+
     final Object answer;
 
     try {
@@ -409,6 +443,25 @@ class CardFieldsController extends ChangeNotifier {
       _pageNotLoaded(
         'The card page address served a page without the card page script.',
       );
+    }
+  }
+
+  /// What the box says when the page it holds is not on the session's origin.
+  static const String _wrongAddressMessage =
+      'The card page address is not served from the registered origin.';
+
+  /// True when the address the web view holds now is on the session's origin.
+  ///
+  /// Asked of the web view each time rather than remembered: the box starts, and takes a
+  /// payment, only on a page served from the origin the session was issued for. An address
+  /// the web view cannot report counts as not on it.
+  Future<bool> _pageIsOnOrigin() async {
+    try {
+      final address = await _webView.currentUrl();
+
+      return address != null && session.servesFrom(address);
+    } catch (_) {
+      return false;
     }
   }
 
@@ -474,8 +527,20 @@ class CardFieldsController extends ChangeNotifier {
       return;
     }
 
+    if (event is FieldsReady && !_pageIsCurrent(event.pageVersion)) {
+      _reportOutdatedPage();
+
+      return;
+    }
+
     if (_answersNoCharge(event)) {
       _refuse(event, 'it answers no charge this box is waiting for');
+
+      return;
+    }
+
+    if (event is FieldsPayment && event.pending == null) {
+      _reportUnreadableAnswer();
 
       return;
     }
@@ -504,6 +569,9 @@ class CardFieldsController extends ChangeNotifier {
   /// charged. Its first message comes before the payer can pay, which is when this is
   /// caught: a message without a key before the box is ready is that page, and nothing has
   /// been charged yet. Once the box is ready, a message without the key is only refused.
+  ///
+  /// A page that posts its key but states no version, or a lower one, on `ready` is caught
+  /// the same way, before the box is ready: it predates a message this package relies on.
   void _reportOutdatedPage() {
     if (_outdatedReported) {
       return;
@@ -513,10 +581,20 @@ class CardFieldsController extends ChangeNotifier {
     _failHere(
       const FieldsError(
         failure: FieldsFailure.pageOutdated,
-        message: 'The card fields page is older than this package. Host the '
-            'paylink-fields.html of the release the app depends on.',
+        message: outdatedPageMessage,
       ),
     );
+  }
+
+  /// Fails the box when a charge it sent was answered by a page that cannot say whether the
+  /// bank answered.
+  ///
+  /// Such an answer reads as a decline when the payment may still go through, so it is not
+  /// passed on as one. The charge was sent, so the box marks it as started first, and the
+  /// sheet settles the failure as unconfirmed rather than as nothing charged.
+  void _reportUnreadableAnswer() {
+    _apply(_snapshot.copyWith(chargeStarted: true));
+    _reportOutdatedPage();
   }
 
   /// Replaces what the box knows, and tells its listeners only when something moved.
@@ -558,3 +636,7 @@ class CardFieldsController extends ChangeNotifier {
     onFailure?.call(error);
   }
 }
+
+/// Whether a page that stated [version] on `ready` speaks the protocol this package does.
+bool _pageIsCurrent(int? version) =>
+    version != null && version >= fieldsPageVersion;

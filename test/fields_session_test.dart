@@ -179,7 +179,7 @@ void main() {
   });
 
   /*
-   * PayLink refuses a payment that is over at every step of the fields, the first one
+   * GetPayIn refuses a payment that is over at every step of the fields, the first one
    * included. Each is named, so an integrator reads what happened; a paid one is the one
    * that must never be sent to pay again.
    */
@@ -190,7 +190,7 @@ void main() {
 
         expect(failure.wireName, code);
         expect(failure.sendsPayerToHostedCheckout, isTrue,
-            reason: 'its page says in PayLink own words why it is over');
+            reason: "its page says in GetPayIn's own words why it is over");
       });
     }
 

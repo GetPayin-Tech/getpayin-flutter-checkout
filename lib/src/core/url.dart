@@ -156,7 +156,7 @@ bool isSameTarget(String a, String b) {
 
 /// Decodes one query name or value, leaving a malformed escape sequence as it was.
 ///
-/// A malformed sequence is kept rather than thrown on: the link is attacker-controllable,
+/// A malformed sequence is kept rather than thrown on: the link is only a claim from outside,
 /// and a throw here would unmount the checkout screen without settling the session.
 String decodeQueryComponent(String value) {
   final withSpaces = value.replaceAll('+', ' ');

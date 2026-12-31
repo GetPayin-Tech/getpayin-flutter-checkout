@@ -122,7 +122,7 @@ const Color canvas = Color(0xFFF1F5F4);
 
 /// The wording a payer agrees to before their card is kept.
 ///
-/// One constant, shown to the payer and sent to PayLink as `tokenization_consent_text`, so
+/// One constant, shown to the payer and sent to GetPayIn as `tokenization_consent_text`, so
 /// the words stored against the card are the words that were on screen. Two copies of this
 /// is how an integrator ends up unable to evidence what was actually agreed to.
 const String cardSaveConsent = 'Save my card for future payments.';
@@ -186,15 +186,15 @@ class _CheckoutPageState extends State<CheckoutPage> {
   /// The cards the dev server has been told about, for the sheet to offer.
   ///
   /// They come from the server because that is where the token is: a vaulted card is
-  /// charged with the hash token, so the app only ever learns the four digits and hands an
-  /// id back when the payer picks one.
+  /// charged with the hash token, so the app only ever learns the four digits and an id the
+  /// server made up, and hands that id back when the payer picks the card.
   List<SavedCard> _cards = const <SavedCard>[];
 
   /// True until the first answer from the server, so the list can be drawn as it will be
   /// rather than as an empty state that is about to be contradicted.
   bool _cardsLoading = true;
 
-  /// The token being removed, so that card alone shows it rather than the whole screen.
+  /// The id of the card being removed, so that card alone shows it rather than the whole screen.
   String? _removing;
 
   /// What every call to the test server carries.
@@ -255,7 +255,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
   /// One saved card, as the sheet wants it.
   SavedCard _cardFrom(Map<String, Object?> stored) {
     return SavedCard(
-      id: '${stored['card_token']}',
+      id: '${stored['id']}',
       last4: '${stored['last4'] ?? ''}',
       brand: _brandFrom('${stored['brand'] ?? ''}'),
       expiryMonth: int.tryParse('${stored['expiry_month'] ?? ''}'),
@@ -263,7 +263,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
     );
   }
 
-  /// The network PayLink named, as the sheet's own enum.
+  /// The network GetPayIn named, as the sheet's own enum.
   CardBrand _brandFrom(String named) {
     final wanted = named.toLowerCase();
 
@@ -280,8 +280,9 @@ class _CheckoutPageState extends State<CheckoutPage> {
   ///
   /// A payer removing a saved card is `POST /api/v2/integration/tokens/revoke`, signed
   /// with the hash token, so it goes the same way a charge does: the app knows four digits
-  /// and an id, and the server knows the token. The list is read again afterwards rather
-  /// than edited here, so what the screen shows is what the server still holds.
+  /// and a card id the server made up, sent as `card_id`, and the server keeps which token
+  /// that id stands for. The list is read again afterwards rather than edited here, so what
+  /// the screen shows is what the server still holds.
   Future<void> _revokeSaved(SavedCard card) async {
     if (!await _confirmRemoval(card)) {
       return;
@@ -295,7 +296,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
           .post(
             Uri.parse('${_server.text.trim()}/revoke'),
             headers: _serverHeaders,
-            body: jsonEncode(<String, Object?>{'card_token': card.id}),
+            body: jsonEncode(<String, Object?>{'card_id': card.id}),
           )
           .timeout(const Duration(seconds: 20));
 
@@ -333,7 +334,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
         ),
         content: Text(
           'The token for ${card.brand.label} ending ${card.last4} is revoked with '
-          'PayLink. It cannot be charged again, and vaulting another takes a new '
+          'GetPayIn. It cannot be charged again, and vaulting another takes a new '
           'payment.',
           style: const TextStyle(fontSize: 15, height: 1.4, color: ink),
         ),
@@ -360,22 +361,25 @@ class _CheckoutPageState extends State<CheckoutPage> {
   /// A refusal from the server is a decline the payer can try another card after. A server
   /// error is not: it can arrive after the charge went out, from a server that charged the
   /// card and then failed, so it is reported as a payment nobody can confirm.
+  ///
+  /// The `public_base` it sends is where the issuer can send the payer back to. It is the
+  /// tunnel's own host, not this server's LAN address: a bank's page is HTTPS and a browser
+  /// will not carry its answer down to plain HTTP.
   Future<CheckoutResult> _chargeSaved(SavedCard card) async {
     _say('charging saved card ${card.last4}');
 
     final answer = await http.post(
       Uri.parse('${_server.text.trim()}/charge'),
       headers: _serverHeaders,
-      body: jsonEncode(<String, Object?>{
-        'card_token': card.id,
-        'amount': _amount.text.trim(),
-        'currency': _currency,
-        'title': _title.text.trim(),
-        // Where the issuer can send the payer back to. Its own host, not this server's LAN
-        // address: a bank's page is HTTPS and a browser will not carry its answer down to
-        // plain HTTP.
-        'public_base': _publicBase,
-      }),
+      body: jsonEncode(
+        savedCardChargeRequest(
+          card: card,
+          amount: _amount.text.trim(),
+          currency: _currency,
+          title: _title.text.trim(),
+          publicBase: _publicBase,
+        ),
+      ),
     );
 
     if (answer.statusCode >= 500) {
@@ -395,7 +399,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
           challenge,
           OpenCheckoutOptions(
             returnUrl: returnUrl,
-            expectedInvoiceId: body['invoice_id'],
+            expectedReturnState: body['return_state'] as String?,
             title: _title.text.trim(),
           ),
         ),
@@ -464,6 +468,9 @@ class _CheckoutPageState extends State<CheckoutPage> {
   }
 
   /// Asks the dev server for a payment and takes it, on whichever surface is asked for.
+  ///
+  /// The saved cards are asked for each time, not once: a card kept on the last payment
+  /// reaches the server by webhook, after that payment's sheet has closed.
   Future<void> _pay() async {
     setState(() {
       _busy = true;
@@ -508,8 +515,6 @@ class _CheckoutPageState extends State<CheckoutPage> {
       _say('surface: ${onTheSheet ? 'payment sheet' : 'hosted checkout'}');
 
       if (onTheSheet) {
-        // Asked each time, not once: a card kept on the last payment reaches the server by
-        // webhook, after that payment's sheet has closed.
         await _loadCards();
       }
 
@@ -601,7 +606,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
 
   /// Why this payment went to the hosted checkout rather than onto the sheet.
   ///
-  /// Not a failure, and not shown as one: every branch below is a payment PayLink is willing
+  /// Not a failure, and not shown as one: every branch below is a payment GetPayIn is willing
   /// to take somewhere else, and the payer takes it there. Saying "it would not open" over a
   /// payment that went through is the harness lying about its own result.
   String _whySheetIsNotShowing(
@@ -1418,7 +1423,7 @@ class _Segmented extends StatelessWidget {
 
 /// The tick a payer gives before their card is kept, in the words they are given.
 ///
-/// On the order screen rather than on the payment sheet, because PayLink is told the payer
+/// On the order screen rather than on the payment sheet, because GetPayIn is told the payer
 /// agreed when the payment is created -- and a tick collected after that would be asserting
 /// something that had already been asserted.
 class _Consent extends StatelessWidget {
@@ -1481,7 +1486,7 @@ class _Consent extends StatelessWidget {
                     if (value) ...<Widget>[
                       const SizedBox(height: 6),
                       const Text(
-                        'The card is vaulted off this sale. Its token reaches '
+                        'The card is saved from this sale. Its token reaches '
                         'your server on the webhook, never this app.',
                         style: TextStyle(
                           fontSize: 13,

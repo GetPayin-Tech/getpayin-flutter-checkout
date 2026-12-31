@@ -42,7 +42,7 @@ void main() {
   });
 
   group('readCheckoutResult', () {
-    /// The link exactly as GetPayIn's app-return bridge builds it (http_build_query).
+    /// The link built the way GetPayIn builds it.
     final paidLink = returnLink(
       'success=1&invoice_id=4512&invoice_status=PAID'
       '&message=Payment+completed&signature=c2lnbmF0dXJl&auth_code=831204',
@@ -222,9 +222,9 @@ void main() {
     });
 
     /*
-     * GetPayIn's bridge always sends a message, so without a code of its own an unreadable
+     * GetPayIn always sends a message, so without a code of its own an unreadable
      * link would arrive looking exactly like a genuine decline — and nothing would be left
-     * to alert on when the backend and this reader stop agreeing about the link's shape.
+     * to alert on when GetPayIn and this reader stop agreeing about the link's shape.
      */
     test(
         'marks an unreadable link with a code a genuine decline does not carry',

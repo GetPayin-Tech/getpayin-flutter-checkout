@@ -26,14 +26,13 @@ The link's signature no longer matches what was signed.
 
 1. **You passed `checkoutUrl` through a route parameter.** A router decodes it a second
    time. Keep it in memory and hand it straight to `open()`.
-2. **The order title contains unusual characters.** Characters such as `(`, `)` and `'` in
-   `order_title` can break the signature. Keep titles to letters, numbers and spaces, and
-   check with GetPayIn support whether the backend fix for this has shipped.
+2. **The order title contains unusual characters.** Keep `order_title` to letters, numbers
+   and spaces.
 
 ## The wallet slot is empty on the payment sheet
 
 The sheet draws the wallet from `wallets` in the configuration, which says what your app
-offers, not what the company sells. When PayLink has no wallet to give, the surface loads
+offers, not what the company sells. When GetPayIn has no wallet to give, the surface loads
 and renders nothing, leaving a button-sized gap above the divider.
 
 Check the two in order: the company's subscription to that wallet, then everything in
@@ -74,8 +73,8 @@ In the browser sheet (`googlePayInApp: false`): the payer has no card in Google 
 sheet opened in a browser without Google Pay support.
 
 On the payment sheet, the same four apply — the wallet is drawn in a web view there too —
-and one more: the company has to sell the wallet. PayLink mints a wallets capture context
-only for a company subscribed to Google Pay, and answers with no `wallets` block
+and one more: the company has to sell the wallet. GetPayIn offers a wallet
+only to a company subscribed to Google Pay, and answers with no `wallets` block
 otherwise, at which point the SDK reports no wallet and the button never arrives.
 
 ## Everything fails with `errno = 1` in a release build, but debug worked
@@ -97,7 +96,7 @@ out.
 
 Check that the `checkoutUrl` your server returned is reachable from the device, and that the
 link has not expired. The `detail` argument to `onLoadError` names the cause; the provider
-writes it with `debugPrint`, prefixed `GetPayIn checkout:`.
+writes it with `debugPrint` in debug builds only, prefixed `GetPayIn checkout:`.
 
 ## The card box shows a tunnel or gateway page instead of card fields
 
@@ -151,8 +150,48 @@ rather than for production on iOS, where the platform rule uses the in-app scree
 ## A result came back as `notPaid` with a message about a different invoice
 
 `expectedInvoiceId` did its job: the return link named an invoice other than the one this
-checkout was opened for. Either something forged the link, or your code passed the wrong
+checkout was opened for. Either the link was not made by this checkout, or your code passed the wrong
 `expectedInvoiceId`. Check which invoice your server actually created.
+
+## The checkout never ends, or ends as `outcomeUnknown`, after the payer paid
+
+If you pass `expectedReturnState`, the return link has to carry it as `state`. It only does
+when your server sent the same value as `return_state` on `/init`, or, for a saved card's
+challenge, put it on the final link your own server builds. A link without it, or with
+another one, is passed over, and the checkout goes on waiting for a link that does not come.
+Check that the value your server sent or built is the value your app passes, and that it is 1
+to 128 letters, digits, `-` and `_`, which is all `/init` accepts.
+
+## A return link reads as `unreadableReturnLink` since 0.3.0
+
+The reader refuses a return link whose query carries a name that is not one it reads but that
+a looser reader could take for one: `State`, `STATE`, `externalReference` and the like are now a different
+spelling of `state` and `external_reference`. If your own return URL adds parameters of your own,
+rename any that looks like `success`, `invoice_id`, `invoice_status`, `message`,
+`external_reference` or `state`, in any case or spelling, for example `order_state` or
+`order_ref`.
+
+## The sheet reports `page_outdated`
+
+The fields page you host is older than this package: it states no version, or a lower one than
+the package speaks, and the sheet refuses it before any charge rather than read a held payment
+as a decline. Generate the page again with `tool/write_fields_page.dart`, or copy
+`doc/paylink-fields.html` from the release your app depends on, host that file at
+`fieldsPageUrl`, then clear any cache in front of it. The card form and the wallet button are
+checked the same way.
+
+## The sheet ended with `paymentPending`
+
+The bank has not answered the charge, so the payment may still go through. Do not ask the payer
+to pay again. If it went through, the `invoice.paid` webhook follows. If it did not, the
+payment becomes payable again.
+
+## The sheet ended with `cardAcceptancePaused`
+
+Card payments are paused for this merchant, so nothing was charged, and the hosted checkout is
+paused too, which is why the sheet does not hand the payer over. Ask your account manager why
+card payments are paused. The wallet button ends the sheet the same way, provided the page you
+host is the one from this release.
 
 ## A 3-D Secure bank app does not open
 

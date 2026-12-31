@@ -1,6 +1,8 @@
 import 'dart:convert';
 
 import 'package:flutter/widgets.dart';
+import 'package:getpayin_checkout/src/sheet/fields_page.dart'
+    show fieldsPageVersion;
 import 'package:webview_flutter_platform_interface/webview_flutter_platform_interface.dart';
 
 /// A web view platform that draws nothing and lets a test drive the pages it creates.
@@ -58,7 +60,9 @@ class FakeWebViewPlatform extends WebViewPlatform {
   }
 
   /// Reports that the page finished loading.
-  void finishLoading() => delegate?.onPageFinished?.call('');
+  void finishLoading() => delegate?.onPageFinished?.call(
+        controllers.lastOrNull?.reportedAddress ?? '',
+      );
 
   /// Reports that the page itself could not be loaded, with the platform's [errorCode].
   void failLoading({int errorCode = -1}) => delegate?.onWebResourceError?.call(
@@ -120,12 +124,42 @@ class FakeWebViewController extends PlatformWebViewController {
   /// That page posts only once the host has started it, and puts on every message the key
   /// the host handed it then. A page the host has not started yet is started first, as a
   /// real web view would have when it finished loading.
-  void post(String message) {
+  ///
+  /// The page is the current one: it states its version on `ready` and whether the bank
+  /// answered on every `payment`, as the page this package ships does, unless the message
+  /// already says so or [asCurrentPage] is false, which is how an older page is posted.
+  void post(String message, {bool asCurrentPage = true}) {
     if (_pageKey() == null && navigation?.onPageFinished != null) {
       finishLoading();
     }
 
-    postAsFrame(_withPageKey(message));
+    final keyed = _withPageKey(message);
+
+    postAsFrame(asCurrentPage ? _withCurrentPageFields(keyed) : keyed);
+  }
+
+  /// [message] with the fields every message of the current page carries, unless it has them.
+  String _withCurrentPageFields(String message) {
+    final Object? decoded;
+
+    try {
+      decoded = jsonDecode(message);
+    } catch (_) {
+      return message;
+    }
+
+    if (decoded is! Map<String, Object?>) {
+      return message;
+    }
+
+    return switch (decoded['type']) {
+      'ready' when !decoded.containsKey('pageVersion') => jsonEncode(
+          <String, Object?>{...decoded, 'pageVersion': fieldsPageVersion},
+        ),
+      'payment' when !decoded.containsKey('pending') =>
+        jsonEncode(<String, Object?>{...decoded, 'pending': false}),
+      _ => message,
+    };
   }
 
   /// Posts a message the way anything else on the page would: a frame inside it, or a page
@@ -198,7 +232,7 @@ class FakeWebViewController extends PlatformWebViewController {
           'This web view has no delegate listening for page events.');
     }
 
-    onPageFinished(loaded.lastOrNull.toString());
+    onPageFinished(reportedAddress);
   }
 
   /// Reports that this controller's page changed its own address without loading a page.
@@ -240,6 +274,27 @@ class FakeWebViewController extends PlatformWebViewController {
   /// What a script run for its result answers, as the card page's start does: true when the
   /// page has its script. Set to false for an address that served some other page.
   Object startAnswer = true;
+
+  /// The address this page reports having, or null to report the last page it was asked to
+  /// load. Set to an address, or to [noAddress], to have it report that instead.
+  String? address;
+
+  /// Set to have the page report no address at all, as an error page does on iOS.
+  bool noAddress = false;
+
+  /// The address this page reports, or an empty one when it has none.
+  String get reportedAddress =>
+      noAddress ? '' : address ?? loaded.lastOrNull?.toString() ?? '';
+
+  /// Set to hold the answer to the address question until it completes.
+  Future<void>? holdAddress;
+
+  @override
+  Future<String?> currentUrl() async {
+    await holdAddress;
+
+    return noAddress ? null : reportedAddress;
+  }
 
   @override
   Future<Object> runJavaScriptReturningResult(String javaScript) async {

@@ -216,7 +216,7 @@ void main() {
   });
 
   /*
-   * Whether the gateway may have the money decides what a failure is allowed to mean. PayLink's
+   * Whether the gateway may have the money decides what a failure is allowed to mean. GetPayIn's
    * SDK asks the issuer before it charges, so everything up to the charge itself is a step the
    * payer can retry; from the charge to its answer, nothing can be reported as nothing.
    */

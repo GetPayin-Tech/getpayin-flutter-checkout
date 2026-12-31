@@ -17,7 +17,7 @@ import 'fields_page.dart';
 import 'fields_session.dart';
 import 'saved_card.dart';
 
-/// The wallet button, rendered by PayLink inside a web view that is never scripted.
+/// The wallet button, rendered by GetPayIn inside a web view that is never scripted.
 ///
 /// It looks like one more button on the sheet and behaves like one, but it cannot be one: a
 /// wallet sheet opens only from a real tap on the wallet's own button, and WebKit turns
@@ -35,10 +35,16 @@ class WalletSurface extends StatefulWidget {
     required this.onComplete,
     this.onCharging,
     this.onChargingAfterLeaving,
+    this.onChargingUnversioned,
+    this.onPending,
+    this.onOutdated,
+    this.onPaused,
     this.onUnavailable,
     this.onChallenge,
+    this.onPassedOverPayment,
     this.pageHeaders = const <String, String>{},
     this.expectedInvoiceId,
+    this.expectedReturnState,
     this.ownSchemes = const <String>[],
     this.height = 48,
     super.key,
@@ -61,6 +67,9 @@ class WalletSurface extends StatefulWidget {
 
   /// The invoice this payment is for, so a link naming another one is refused.
   final Object? expectedInvoiceId;
+
+  /// The `return_state` a return link has to carry, so a link made up elsewhere is refused.
+  final String? expectedReturnState;
 
   /// Other schemes this app answers to, refused like the return link's own.
   final List<String> ownSchemes;
@@ -90,6 +99,37 @@ class WalletSurface extends StatefulWidget {
   /// has gone, so check `mounted` before calling `setState`.
   final VoidCallback? onChargingAfterLeaving;
 
+  /// Called once, right after [onCharging], when the page marked its charge before it had
+  /// stated any version.
+  ///
+  /// A page that predates the protocol states none, and reads a held payment as a decline.
+  /// Its charge mark can arrive inside the wait for a version, so the page is not refused
+  /// as outdated, and a decline from it cannot be trusted. Settle any answer from this
+  /// surface other than paid as `outcome_unknown`: never offer the wallet again and never
+  /// report a decline.
+  final VoidCallback? onChargingUnversioned;
+
+  /// Called once, when the page says the bank has not answered the wallet's charge.
+  ///
+  /// The payment may still go through. Report it as held, never as a decline, and offer the
+  /// payer no other way to pay it.
+  final VoidCallback? onPending;
+
+  /// Called once, when the page states no version, or an older one than this package speaks.
+  ///
+  /// Nothing was charged, and a page that predates the protocol reads a held payment as a
+  /// decline. Report it as `page_outdated`, as the card box does, and take the surface away.
+  /// Never called after the page marked its charge.
+  final VoidCallback? onOutdated;
+
+  /// Called once, when the page says card payments are paused for this merchant.
+  ///
+  /// Nothing was charged, and the hosted checkout is paused too. End the sheet with
+  /// `card_acceptance_paused` rather than leave the button up for a charge that is refused.
+  /// Called after the page marked its charge too: the refusal comes before any charge is
+  /// made, so a paused answer still means nothing was charged.
+  final VoidCallback? onPaused;
+
   /// Called once, when the page says it cannot show the wallet.
   ///
   /// The page did not load or has gone, was sent to another website before it loaded,
@@ -102,7 +142,7 @@ class WalletSurface extends StatefulWidget {
   /// Called with true when the page shows the issuer's 3-D Secure check, and with false when
   /// the check has gone with no charge.
   ///
-  /// PayLink's SDK draws the check over the whole page, so give the surface the room the
+  /// GetPayIn's SDK draws the check over the whole page, so give the surface the room the
   /// card's check gets, by [height], until this says false or [onCharging] is called: a
   /// check that is passed is followed by the charge. Keep the same surface on screen
   /// meanwhile, because a new one loads a new page and the check is lost. The payer is part
@@ -110,12 +150,28 @@ class WalletSurface extends StatefulWidget {
   /// while the surface is on screen and before its charge is marked.
   final ValueChanged<bool>? onChallenge;
 
+  /// Called each time the surface passes over a link that reports a payment with `success=1`.
+  ///
+  /// The link was not this payment's answer, so nothing was settled. A paid result after one
+  /// is left for your server to confirm, whichever way the payer paid it. Keep the mark where
+  /// it outlives the surface: a surface that is replaced after a decline takes its own with
+  /// it.
+  final VoidCallback? onPassedOverPayment;
+
   /// How tall the button is drawn.
   final double height;
 
   @override
   State<WalletSurface> createState() => _WalletSurfaceState();
 }
+
+/// How long after the page has loaded the surface waits for it to state its version.
+///
+/// The page states it as soon as it has read its token, which is before the wallet button
+/// can exist, so a page that has said nothing by now is one that cannot: it predates the
+/// mark. Long enough for the platforms to report an address a page set on itself, and short
+/// of the time a payer needs to reach the button.
+const Duration walletVersionWait = Duration(milliseconds: 4000);
 
 /// Schemes a web view loads as a page that has no web address of its own.
 const Set<String> _pagesWithNoAddress = <String>{
@@ -129,8 +185,10 @@ class _WalletSurfaceState extends State<WalletSurface> {
   late final CheckoutNavigationHandler _handler = CheckoutNavigationHandler(
     returnUrl: widget.returnUrl,
     expectedInvoiceId: widget.expectedInvoiceId,
+    expectedReturnState: widget.expectedReturnState,
     ownSchemes: resolveOwnSchemes(widget.ownSchemes),
     onComplete: (result) => widget.onComplete(result),
+    onPassedOverPayment: () => widget.onPassedOverPayment?.call(),
     onExternal: (url) {
       if (kDebugMode) {
         debugPrint('GetPayIn wallet: refused a link to ${linkForLog(url)}');
@@ -151,7 +209,7 @@ class _WalletSurfaceState extends State<WalletSurface> {
             _unavailable();
           }
         },
-        onPageFinished: (_) => _pageUp = true,
+        onPageFinished: (_) => _pageFinished(),
         onHttpError: (error) {
           if (isPageHttpFailure(
             failedUri: error.request?.uri.toString(),
@@ -186,8 +244,89 @@ class _WalletSurfaceState extends State<WalletSurface> {
   /// True while the host has been told the issuer's check is up.
   bool _challengeNoticed = false;
 
+  /// True once the host has been told the bank has not answered the charge.
+  bool _pendingNoticed = false;
+
+  /// True once the host has been told the page is older than this package.
+  bool _outdatedNoticed = false;
+
+  /// True once the host has been told card payments are paused.
+  bool _pausedNoticed = false;
+
+  /// The version the page stated on its address, or null while it has stated none.
+  int? _pageVersion;
+
+  /// Waits for a page to state its version after it has loaded.
+  Timer? _versionWait;
+
   /// True once the wallet's page has finished loading for the first time.
   bool _pageUp = false;
+
+  /// Says the page finished loading, after which a failure is the page's own.
+  ///
+  /// The first load starts the wait for the page's version, once however many times the page
+  /// loads.
+  void _pageFinished() {
+    if (_stopped || _pageUp) {
+      return;
+    }
+
+    _pageUp = true;
+    _versionWait = Timer(walletVersionWait, () {
+      if (_pageVersion == null) {
+        _outdated();
+      }
+    });
+  }
+
+  /// Reads the version the page stated, and refuses a page older than this package speaks.
+  void _versionStated(String stated) {
+    final version =
+        RegExp(r'^[0-9]{1,6}$').hasMatch(stated) ? int.parse(stated) : 0;
+    final known = _pageVersion ?? 0;
+
+    _pageVersion = version > known ? version : known;
+
+    if (_pageVersion! < fieldsPageVersion) {
+      _outdated();
+    }
+  }
+
+  /// Tells the host the page is older than this package, once, while nothing was charged.
+  void _outdated() {
+    if (_stopped ||
+        _chargingNoticed ||
+        _unavailableNoticed ||
+        _outdatedNoticed) {
+      return;
+    }
+
+    _outdatedNoticed = true;
+    widget.onOutdated?.call();
+  }
+
+  /// Tells the host card payments are paused, once, while the surface is up.
+  ///
+  /// Also after the page marked its charge: a paused merchant is refused before any
+  /// charge, so the mark came ahead of a charge that was refused. Marks are read only from the registered origin.
+  void _paused() {
+    if (_stopped || _pausedNoticed) {
+      return;
+    }
+
+    _pausedNoticed = true;
+    widget.onPaused?.call();
+  }
+
+  /// Tells the host the bank has not answered the charge, once, while the surface is up.
+  void _pending() {
+    if (_stopped || _pendingNoticed) {
+      return;
+    }
+
+    _pendingNoticed = true;
+    widget.onPending?.call();
+  }
 
   /// True once the surface has left the screen, after which it passes on only the page's
   /// mark that its charge is out.
@@ -217,6 +356,7 @@ class _WalletSurfaceState extends State<WalletSurface> {
   @override
   void dispose() {
     _stopped = true;
+    _versionWait?.cancel();
     _onChargingAfterLeaving = widget.onChargingAfterLeaving;
     unawaited(
       _webView.loadRequest(Uri.parse('about:blank')).catchError((Object _) {}),
@@ -280,8 +420,23 @@ class _WalletSurfaceState extends State<WalletSurface> {
   /// The page's marks that it cannot show the wallet, and that the issuer's check is up or
   /// has gone, are read the same way, and passed on only while the surface is on screen and
   /// no charge has been marked.
+  ///
+  /// A mark is read only off the origin the integration registered, which is where the
+  /// wallet page is served from. A page on any other origin, a page the surface was sent to
+  /// included, can write any fragment it likes on its own address, so it cannot say that a
+  /// charge is out, held or paused for this payment.
   void _noticeCharging(String? url) {
-    final fragment = url == null ? null : Uri.tryParse(url)?.fragment;
+    if (url == null || !widget.session.servesFrom(url)) {
+      return;
+    }
+
+    final fragment = Uri.tryParse(url)?.fragment;
+
+    if (fragment != null && fragment.startsWith(walletPageFragmentPrefix)) {
+      _versionStated(fragment.substring(walletPageFragmentPrefix.length));
+
+      return;
+    }
 
     if (fragment == walletUnavailableFragment) {
       _unavailable();
@@ -296,13 +451,36 @@ class _WalletSurfaceState extends State<WalletSurface> {
       return;
     }
 
+    if (fragment == walletPendingFragment) {
+      _pending();
+
+      return;
+    }
+
+    if (fragment == walletPausedFragment) {
+      _paused();
+
+      return;
+    }
+
     if (_chargingNoticed || fragment != walletChargingFragment) {
       return;
     }
 
     _chargingNoticed = true;
     _challengeNoticed = false;
-    (_stopped ? _onChargingAfterLeaving : widget.onCharging)?.call();
+
+    if (_stopped) {
+      _onChargingAfterLeaving?.call();
+
+      return;
+    }
+
+    widget.onCharging?.call();
+
+    if (_pageVersion == null) {
+      widget.onChargingUnversioned?.call();
+    }
   }
 
   /// Tells the host the issuer's check is up, or has gone with no charge, once per change.
@@ -319,11 +497,11 @@ class _WalletSurfaceState extends State<WalletSurface> {
   }
 
   /// Whether [url] may hold the top of the wallet's page: a web page only if it is the
-  /// shop's own or PayLink's.
+  /// shop's own or GetPayIn's.
   ///
   /// This page is the one the sheet takes the wallet's return link from, so a page it is
   /// sent to could hand back a "paid" for this invoice. The shop's page is the wallet's own,
-  /// on the origin the integration registered. PayLink's is where a "Mobile App"
+  /// on the origin the integration registered. GetPayIn's is where a "Mobile App"
   /// integration's return link goes first, a page that forwards the payer to the app's
   /// link; any other integration's return link is the shop's own address. Anything that is
   /// not a web page — the return link, a bank's app — is the navigation handler's to judge,
@@ -346,7 +524,7 @@ class _WalletSurfaceState extends State<WalletSurface> {
     return widget.session.servesFrom(url) || _isPayLinks(url);
   }
 
-  /// Whether [url] is served from the PayLink the payment's checkout is on.
+  /// Whether [url] is served from the GetPayIn host the payment's checkout is on.
   bool _isPayLinks(String url) {
     final page = parseUrl(url);
     final payLink = parseUrl(widget.session.checkoutUrl);

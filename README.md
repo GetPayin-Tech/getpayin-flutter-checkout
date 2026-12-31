@@ -65,8 +65,10 @@ Then take a payment.
 ///
 /// `createPayment` is your own server calling `POST /api/v2/integration/init`, which hands
 /// back `checkout_url` and the invoice id. `returnUrl` has to match the integration's
-/// Mobile App Return Scheme, `expectedInvoiceId` ties the result to this checkout, and
-/// `googlePayInApp` stays false until Google has approved the app.
+/// Mobile App Return Scheme, `expectedInvoiceId` ties the result to this checkout,
+/// `expectedReturnState` is the `return_state` your server sent on `/init`, and
+/// `googlePayInApp` stays false until Google has approved the app. The order is confirmed on
+/// your server with the invoice id your server created.
 Future<void> pay(Order order) async {
   final payment = await myApi.createPayment(order);
 
@@ -75,12 +77,13 @@ Future<void> pay(Order order) async {
     OpenCheckoutOptions(
       returnUrl: 'myapp://payment-return',
       expectedInvoiceId: payment.invoiceId,
+      expectedReturnState: payment.returnState,
       googlePayInApp: false,
     ),
   );
 
   if (result.status == CheckoutStatus.paid) {
-    await myApi.confirmPayment(result.invoiceId);
+    await myApi.confirmPayment(payment.invoiceId);
   }
 }
 ```
@@ -88,10 +91,13 @@ Future<void> pay(Order order) async {
 `result.status` is `paid`, `notPaid` or `cancelled`. Pass `expectedInvoiceId` whenever your
 server gave you one: left null, the checkout falls back to the invoice its own
 `checkout_url` names, which is the same invoice by a shorter route. A `notPaid` the package decided for itself carries a `code`, which a genuine
-decline does not. See [Taking payments](doc/taking-payments.md#code-on-a-notpaid).
+decline does not. See [Taking payments](doc/taking-payments.md#code-on-a-notpaid). Pass
+`expectedReturnState` as well, with the `return_state` your server sent on `/init`, to have
+the app refuse a link it did not ask for; see
+[Refusing a link your app did not ask for](doc/taking-payments.md#refusing-a-link-your-app-did-not-ask-for).
 
 > **The result in the app is not proof of payment.** Your return scheme is public, so
-> anything on the phone can forge that link. Confirm the `invoice.paid` webhook on your
+> anything on the phone can open your app with a link of its choosing. Confirm the `invoice.paid` webhook on your
 > server before you deliver the order. The [Security model](doc/security.md) explains what
 > the package does on its side, and why it is not enough on its own.
 
@@ -114,6 +120,7 @@ final result = session == null
         OpenCheckoutOptions(
           returnUrl: 'myapp://payment-return',
           expectedInvoiceId: payment.invoiceId,
+          expectedReturnState: payment.returnState,
         ),
       )
     : await GetPayInPaymentSheet.show(
@@ -122,6 +129,7 @@ final result = session == null
           session: session,
           fieldsPageUrl: 'https://shop.example.com/paylink-fields.html',
           returnUrl: 'myapp://payment-return',
+          expectedReturnState: payment.returnState,
           amountLabel: r'$97.42',
           wallets: const [PaymentWallet.applePay, PaymentWallet.googlePay],
         ),
@@ -138,8 +146,8 @@ hosted checkout when the fields cannot run.
 
 `GetPayInCheckout.saveCard` vaults a card for next time. A save is not a payment and is not
 read as one: the run authorises a single unit of currency to prove the card is live, then
-releases it. The token lands on your server with the `card_token.created` webhook and never
-touches the app. See [Saving a card](doc/saving-a-card.md).
+releases it. The token lands on your server with the `card_token.created` webhook and is
+not in the result the app gets. See [Saving a card](doc/saving-a-card.md).
 
 ## Documentation
 
@@ -147,13 +155,16 @@ touches the app. See [Saving a card](doc/saving-a-card.md).
 | ------------------------------------------ | ------------------------------------------------------------------------------------------ |
 | [Setup](doc/setup.md)                      | Prerequisites, install, the provider, routing, and the iOS and Android configuration.      |
 | [Taking payments](doc/taking-payments.md)  | Opening a checkout, reading the result, confirming it, retries, and using your own screen. |
-| [The payment sheet](doc/payment-sheet.md)  | The checkout as a sheet in your app, on PayLink's hosted card fields.                      |
+| [The payment sheet](doc/payment-sheet.md)  | The checkout as a sheet in your app, on GetPayIn's hosted card fields.                     |
 | [Saving a card](doc/saving-a-card.md)      | Vaulting a card for next time, and why the token never reaches the app.                    |
 | [Google Pay on Android](doc/google-pay.md) | Getting Google's approval for in-app Google Pay, and the device requirements.              |
 | [API reference](doc/api.md)                | Every export, option, type and error.                                                      |
 | [Security model](doc/security.md)          | What the package guarantees, what it cannot, and what your server must do.                 |
 | [Troubleshooting](doc/troubleshooting.md)  | The failures that are silent: no wallet button, HTTP 403, a blank screen.                  |
 | [Architecture](doc/architecture.md)        | How the package is laid out and why, for anyone changing it.                               |
+
+The server API your backend calls is documented in the GetPayIn integration docs:
+<https://pay.getpayin.com/docs/integration>
 
 Coming from the Expo package?
 [`@getpayin/expo-checkout`](https://www.npmjs.com/package/@getpayin/expo-checkout) is the

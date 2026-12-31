@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:app_links/app_links.dart';
 import 'package:flutter/foundation.dart' show debugPrint, kDebugMode;
 
+import '../core/navigation.dart';
 import '../core/return_url.dart';
 import '../core/url.dart';
 import 'watcher.dart';
@@ -101,8 +102,17 @@ class ReturnLinkWatcher {
   Future<void> prime() => _priming ??= _begin();
 
   /// Starts watching for [returnUrl], calling [onMatch] at most once.
-  CheckoutWatcher watch(String returnUrl, void Function(String url) onMatch) {
-    final watching = _CheckoutWatch(returnUrl, onMatch);
+  ///
+  /// A link in the return link's scheme, or in one of [ownSchemes], that is not the return
+  /// link goes to [onOtherAppLink], as often as it arrives.
+  CheckoutWatcher watch(
+    String returnUrl,
+    void Function(String url) onMatch, {
+    void Function(String url)? onOtherAppLink,
+    List<String> ownSchemes = const <String>[],
+  }) {
+    final watching =
+        _CheckoutWatch(returnUrl, onMatch, onOtherAppLink, ownSchemes);
 
     _watching.add(watching);
     unawaited(prime());
@@ -190,10 +200,17 @@ class ReturnLinkWatcher {
 /// One checkout waiting for its return link.
 class _CheckoutWatch {
   /// Creates the wait for [returnUrl].
-  _CheckoutWatch(this.returnUrl, this.onMatch);
+  _CheckoutWatch(
+      this.returnUrl, this.onMatch, this.onOtherAppLink, this.ownSchemes);
 
   /// The link this checkout ends on.
   final String returnUrl;
+
+  /// Called with each link in the return scheme or an own scheme that is not that one.
+  final void Function(String url)? onOtherAppLink;
+
+  /// Every other scheme the host app answers to.
+  final List<String> ownSchemes;
 
   /// Called with the first link that is that one.
   final void Function(String url) onMatch;
@@ -203,7 +220,22 @@ class _CheckoutWatch {
   /// Hands [url] over when it is the link this checkout is waiting for, once, and says
   /// whether it did.
   bool offer(String url) {
-    if (_matched || !matchesReturnUrl(url, returnUrl)) {
+    if (!matchesReturnUrl(url, returnUrl)) {
+      if (isOwnSchemeLink(
+        url,
+        NavigationContext(
+          returnUrl: returnUrl,
+          ownSchemes: ownSchemes,
+          isTopFrame: true,
+        ),
+      )) {
+        onOtherAppLink?.call(url);
+      }
+
+      return false;
+    }
+
+    if (_matched) {
       return false;
     }
 

@@ -151,6 +151,99 @@ void main() {
       controller.dispose();
     });
 
+    testWidgets('starts once the loaded page is on the session origin',
+        (tester) async {
+      final controller = build()..webView;
+
+      await tester.pump();
+      webView.controllers.first.finishLoading();
+      await tester.pump();
+
+      expect(webView.controllers.first.scripts.join(), contains('pageKey'));
+      controller.dispose();
+    });
+
+    testWidgets('does not start a page that is on another origin',
+        (tester) async {
+      FieldsError? failure;
+      final controller = CardFieldsController(
+        session: testFieldsSession(),
+        pageUrl: testFieldsPageUrl,
+        onFailure: (error) => failure = error,
+      )..webView;
+
+      await tester.pump();
+      webView.controllers.first
+        ..address = 'https://other.example.net/paylink-fields.html'
+        ..finishLoading();
+      await tester.pump();
+
+      expect(webView.controllers.first.scripts, isEmpty);
+      expect(failure?.failure, FieldsFailure.unknown);
+      controller.dispose();
+    });
+
+    testWidgets('does not start a page that reports no address',
+        (tester) async {
+      FieldsError? failure;
+      final controller = CardFieldsController(
+        session: testFieldsSession(),
+        pageUrl: testFieldsPageUrl,
+        onFailure: (error) => failure = error,
+      )..webView;
+
+      await tester.pump();
+      webView.controllers.first
+        ..noAddress = true
+        ..finishLoading();
+      await tester.pump();
+
+      expect(webView.controllers.first.scripts, isEmpty);
+      expect(failure, isNotNull);
+      controller.dispose();
+    });
+
+    testWidgets('does not charge when the page has moved to another origin',
+        (tester) async {
+      FieldsError? failure;
+      final controller = CardFieldsController(
+        session: testFieldsSession(),
+        pageUrl: testFieldsPageUrl,
+        onFailure: (error) => failure = error,
+      )..webView;
+
+      await tester.pump();
+
+      final page = webView.controllers.first;
+
+      page.post(
+        jsonEncode(<String, Object?>{
+          'type': 'ready',
+          'amountMinor': 9742,
+          'currency': 'USD',
+        }),
+      );
+
+      for (final field in <String>['number', 'securityCode', 'expiry']) {
+        page.post(
+          jsonEncode(<String, Object?>{
+            'type': 'change',
+            'field': field,
+            'valid': true,
+            'empty': false,
+          }),
+        );
+      }
+
+      page.address = 'https://other.example.net/page.html';
+      await controller.pay();
+
+      expect(page.scripts.where((script) => script.contains('.pay(')), isEmpty);
+      expect(controller.isCharging, isFalse);
+      expect(failure, isNotNull);
+      controller.dispose();
+    });
+
     testWidgets('will not charge a box that is not filled in', (tester) async {
       final controller = build()..webView;
 
@@ -598,7 +691,7 @@ void main() {
 
   /*
    * Keeping a card needs the payer's explicit agreement, and the party that showed the
-   * words is the only one that can evidence what was agreed to. So the row is PayLink's
+   * words is the only one that can evidence what was agreed to. So the row is GetPayIn's
    * SDK's to draw: all the sheet does is ask for it, and refuse to charge without it.
    */
   group('keeping the card', () {

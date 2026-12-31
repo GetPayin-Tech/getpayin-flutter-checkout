@@ -27,13 +27,13 @@ GetPayInCheckout.open()            lib/src/checkout.dart   imports the platform 
                           └─ resolveReturn()     pure
 ```
 
-| Layer      | Directory                     | May import                                             |
-| ---------- | ----------------------------- | ------------------------------------------------------ |
-| Pure logic | `lib/src/core`                | nothing outside itself                                 |
-| Web view   | `lib/src/webview`             | `lib/src/core`, and the one module named below         |
-| Sessions   | `lib/src/sessions`            | `lib/src/core`, `url_launcher`, `app_links`, `widgets` |
-| Widgets    | `lib/src/widgets`             | Flutter, `webview_flutter`, the layers above           |
-| Facade     | `lib/src/checkout.dart`       | `lib/src/platform.dart` only                           |
+| Layer      | Directory               | May import                                             |
+| ---------- | ----------------------- | ------------------------------------------------------ |
+| Pure logic | `lib/src/core`          | nothing outside itself                                 |
+| Web view   | `lib/src/webview`       | `lib/src/core`, and the one module named below         |
+| Sessions   | `lib/src/sessions`      | `lib/src/core`, `url_launcher`, `app_links`, `widgets` |
+| Widgets    | `lib/src/widgets`       | Flutter, `webview_flutter`, the layers above           |
+| Facade     | `lib/src/checkout.dart` | `lib/src/platform.dart` only                           |
 
 One module in `lib/src/webview` reaches a plugin, and it is the only one:
 `external_link.dart` imports `url_launcher`. It is a single call wrapping a rule, its
@@ -73,8 +73,9 @@ the navigation decisions in the Dart VM.
 Four details in there are load-bearing, not style:
 
 1. **The navigation handler belongs to one checkout.** It completes at most once, so it is
-   rebuilt when `checkoutUrl`, `returnUrl` or `expectedInvoiceId` changes, and must _not_ be
-   rebuilt on an ordinary rebuild, which would reset the latch and report one payment twice.
+   rebuilt when `checkoutUrl`, `returnUrl`, `expectedInvoiceId` or `expectedReturnState`
+   changes, and must _not_ be rebuilt on an ordinary rebuild, which would reset the latch and
+   report one payment twice.
    The callbacks reach it through `widget`, which is always the current one.
 2. **A failed load always shows the top bar.** Otherwise a checkout that cannot load with
    `headerShown: false` is a blank screen with no way out, the `open()` future never settles,
@@ -91,7 +92,7 @@ Four details in there are load-bearing, not style:
 
 ## The payment sheet, and the two kinds of web view
 
-The sheet (`lib/src/sheet`) takes the same payment through PayLink's hosted card fields. Its
+The sheet (`lib/src/sheet`) takes the same payment through GetPayIn's hosted card fields. Its
 decision-making is pure like everything else: `fields_session.dart` reads what `/init`
 answered and decides whether a failure is fatal, `fields_protocol.dart` reads what the page
 reports and turns a charge into a result, `fields_page.dart` writes the page. Only
@@ -144,16 +145,17 @@ the next checkout's `paid`.
 `@getpayin/expo-checkout` is the same checkout with the same rules. Where this one differs,
 the platform forced it:
 
-| Subject                 | Expo                                               | Flutter                                                                               |
-| ----------------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| The app's own schemes   | read from `app.json` via `expo-constants`          | declared by the app with `declareHostAppSchemes`: there is no app config to read      |
-| The frame rule          | iOS only; Android does not report the frame        | both platforms: `webview_flutter` reports `isMainFrame` on each                       |
-| The browser sheet       | `openAuthSessionAsync` reports its own dismissal   | `url_launcher` cannot, so the app's lifecycle does: `SheetDismissalDetector`          |
-| Apple Pay               | `enableApplePay` on the web view                   | nothing to set; the promise is that no script is ever added                           |
-| Google Pay              | `paymentRequestEnabled` prop                       | `AndroidWebViewController.setPaymentRequestEnabled`, plus `<queries>` in the manifest |
-| "No invoice to bind to" | `undefined`; `null` is refused                     | `null`, which is also what a missing JSON field arrives as                            |
-| Router help             | `createPaymentReturnRedirect` for `+native-intent` | `PaymentReturnRedirect` for `go_router`'s `redirect`                                  |
-| The checkout screen     | a `Modal` above the tree                           | a full-screen route on the app's `Navigator`, so the back button closes it            |
+| Subject                         | Expo                                                                                                                                                | Flutter                                                                                                                                |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| The app's own schemes           | read from `app.json` via `expo-constants`                                                                                                           | declared by the app with `declareHostAppSchemes`: there is no app config to read                                                       |
+| The frame rule                  | iOS only; Android does not report the frame                                                                                                         | both platforms: `webview_flutter` reports `isMainFrame` on each                                                                        |
+| The browser sheet               | `openAuthSessionAsync` reports its own dismissal                                                                                                    | `url_launcher` cannot, so the app's lifecycle does: `SheetDismissalDetector`                                                           |
+| Apple Pay                       | `enableApplePay` on the web view                                                                                                                    | nothing to set; the promise is that no script is ever added                                                                            |
+| Google Pay                      | `paymentRequestEnabled` prop                                                                                                                        | `AndroidWebViewController.setPaymentRequestEnabled`, plus `<queries>` in the manifest                                                  |
+| "No invoice to bind to"         | `undefined`; `null` is refused                                                                                                                      | `null`, which is also what a missing JSON field arrives as                                                                             |
+| Router help                     | `createPaymentReturnRedirect` for `+native-intent`                                                                                                  | `PaymentReturnRedirect` for `go_router`'s `redirect`                                                                                   |
+| The checkout screen             | a `Modal` above the tree                                                                                                                            | a full-screen route on the app's `Navigator`, so the back button closes it                                                             |
+| A saved card's 3-D Secure check | `chargeSavedCard` can answer with `SavedCardAuthentication`, a page of the merchant's server over `https:` that the sheet shows in its own web view | `chargeSavedCard` opens a GetPayIn checkout for the challenge with `GetPayInCheckout.open`, and the sheet lets it run in its own place |
 
 ## Testing
 

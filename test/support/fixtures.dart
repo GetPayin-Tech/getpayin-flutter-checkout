@@ -17,12 +17,14 @@ String returnLink(String query) => '$testReturnUrl?$query';
 CheckoutRequest testRequest({
   Object? expectedInvoiceId,
   String checkoutUrl = testCheckoutUrl,
+  List<String> ownSchemes = const <String>[],
 }) {
   return CheckoutRequest(
     checkoutUrl: checkoutUrl,
     options: OpenCheckoutOptions(
       returnUrl: testReturnUrl,
       expectedInvoiceId: expectedInvoiceId,
+      ownSchemes: ownSchemes,
     ),
   );
 }

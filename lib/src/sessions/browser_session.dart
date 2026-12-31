@@ -8,6 +8,7 @@ import '../core/messages.dart';
 import '../core/return_url.dart';
 import '../errors.dart';
 import '../types.dart';
+import '../webview/app_schemes.dart';
 import 'deep_link.dart';
 import 'dismissal.dart';
 import 'watcher.dart';
@@ -20,10 +21,15 @@ import 'watcher.dart';
 const Duration deepLinkGrace = Duration(milliseconds: 600);
 
 /// Starts watching for the return link and hands back how to stop.
+///
+/// A link in the return scheme or in one of `ownSchemes` that is not the return link goes to
+/// `onOtherAppLink`, as often as it arrives.
 typedef ReturnLinkWatch = CheckoutWatcher Function(
   String returnUrl,
-  void Function(String url) onMatch,
-);
+  void Function(String url) onMatch, {
+  void Function(String url)? onOtherAppLink,
+  List<String> ownSchemes,
+});
 
 /// Starts watching for the sheet being dismissed and hands back how to stop.
 typedef DismissalWatch = CheckoutWatcher Function(void Function() onDismissed);
@@ -105,32 +111,49 @@ Future<CheckoutResult> runBrowserCheckout(
   final options = request.options;
   final boundInvoiceId =
       invoiceBoundTo(options.expectedInvoiceId, request.checkoutUrl);
+  final state = options.expectedReturnState;
   final result = Deferred<CheckoutResult>();
   final dismissed = Deferred<void>();
   var passedOver = false;
+  var passedOverPayment = false;
   late CheckoutWatcher linkWatcher;
+  late final CheckoutWatcher Function() watch;
+
+  void onOtherAppLink(String url) {
+    passedOver = true;
+    passedOverPayment = passedOverPayment || returnLinkReportsPayment(url);
+  }
 
   void onLink(String url) {
-    if (!returnLinkAnswers(url, expectedInvoiceId: boundInvoiceId)) {
+    if (!returnLinkAnswers(url,
+        expectedInvoiceId: boundInvoiceId, expectedReturnState: state)) {
       if (kDebugMode) {
         debugPrint(
-          'GetPayIn: passed over a return link that names another invoice, or none',
+          'GetPayIn: passed over a return link that names another invoice, or none, or lacks the return state',
         );
       }
 
       passedOver = true;
+      passedOverPayment = passedOverPayment || returnLinkReportsPayment(url);
       linkWatcher.stop();
-      linkWatcher = phone.watchReturnLink(options.returnUrl, onLink);
+      linkWatcher = watch();
 
       return;
     }
 
-    result.resolve(
-      resolveReturn(url, expectedInvoiceId: boundInvoiceId),
-    );
+    final answer = resolveReturn(url,
+        expectedInvoiceId: boundInvoiceId, expectedReturnState: state);
+
+    result.resolve(passedOverPayment ? unconfirmedIfPaid(answer) : answer);
   }
 
-  linkWatcher = phone.watchReturnLink(options.returnUrl, onLink);
+  watch = () => phone.watchReturnLink(
+        options.returnUrl,
+        onLink,
+        onOtherAppLink: onOtherAppLink,
+        ownSchemes: resolveOwnSchemes(options.ownSchemes),
+      );
+  linkWatcher = watch();
 
   final dismissalWatcher = phone.watchDismissal(() => dismissed.resolve(null));
 

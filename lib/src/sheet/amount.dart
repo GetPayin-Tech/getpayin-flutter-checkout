@@ -51,7 +51,7 @@ int decimalsFor(String currency) {
 
 /// Writes [amountMinor] the way the payer expects to see it on a pay button.
 ///
-/// [amountMinor] is in hundredths whatever the currency, because that is how PayLink keeps
+/// [amountMinor] is in hundredths whatever the currency, because that is how GetPayIn keeps
 /// and charges every amount: ¥2,500 is 250000 and 25 KWD is 2500. Only the way it is written
 /// follows the currency, with that currency's usual decimals. It is the amount after any
 /// conversion, which is the only one worth showing: it is what will actually be charged.

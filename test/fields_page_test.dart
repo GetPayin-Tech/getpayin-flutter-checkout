@@ -3,7 +3,12 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:getpayin_checkout/getpayin_checkout.dart';
 import 'package:getpayin_checkout/src/sheet/fields_page.dart'
-    show paylinkSdkUrl, walletChargingFragment;
+    show
+        fieldsPageVersion,
+        paylinkSdkUrl,
+        walletChargingFragment,
+        walletPageFragmentPrefix,
+        walletPendingFragment;
 
 import 'support/fixtures.dart';
 
@@ -13,7 +18,7 @@ void main() {
   );
 
   group('buildFieldsPageHtml', () {
-    test('loads the SDK from PayLink and nothing else', () {
+    test('loads the SDK from GetPayIn and nothing else', () {
       expect(
         html,
         contains('"https://pay.example.com/sdk/paylink-fields-v1.js"'),
@@ -23,7 +28,7 @@ void main() {
 
     /*
      * The host is written in as the one to fall back on, not as the only one. A page is
-     * hosted once and the payment says which PayLink it belongs to, so a sheet pointed at
+     * hosted once and the payment says which GetPayIn host it belongs to, so a sheet pointed at
      * another environment does not need the page regenerated for it.
      */
     test('takes the SDK address the host gives it over its own', () {
@@ -33,7 +38,7 @@ void main() {
         html,
         isNot(contains('<script src=')),
         reason:
-            'a written-in tag is the thing that pins the page to one PayLink',
+            'a written-in tag is the thing that pins the page to one GetPayIn host',
       );
     });
 
@@ -53,7 +58,7 @@ void main() {
       expect(html, isNot(contains("hash.get('s') ||")));
     });
 
-    test('knows every PayLink it was made for, by address and path', () {
+    test('knows every GetPayIn host it was made for, by address and path', () {
       final page = buildFieldsPageHtml(
         sdkUrl: 'https://pay.example.com/sdk/paylink-fields-v1.js?v=2',
         otherSdkUrls: const <String>[
@@ -160,7 +165,7 @@ void main() {
   });
 
   group('paylinkSdkUrl', () {
-    test('names the SDK on a PayLink host, with or without a closing slash',
+    test('names the SDK on a GetPayIn host, with or without a closing slash',
         () {
       expect(
         paylinkSdkUrl('https://pay.example.com/'),
@@ -198,6 +203,47 @@ void main() {
     });
   });
 
+  group('a charge the bank has not answered', () {
+    /*
+     * The card path reads it off the payment message, because the page's message and return
+     * link read as a plain decline and the payer would be offered another try.
+     */
+    test('is forwarded with the payment the card form reports', () {
+      expect(html, contains('pending: !!result.pending,'));
+    });
+
+    /* The wallet page has no channel, so it says so on its own address. */
+    test("is marked on the wallet page's own address", () {
+      expect(walletPendingFragment, 'paylink-pending');
+      expect(html, contains('var PENDING = "$walletPendingFragment";'));
+      expect(
+          html,
+          contains(
+              'if (result && result.pending) { walletPending(); return; }'));
+    });
+
+    test(
+        'is marked for the 409 that says so, not read as a wallet that is gone',
+        () {
+      expect(html,
+          contains("if (inWallet && failure.code === 'payment_pending') {"));
+    });
+  });
+
+  group('the protocol version', () {
+    test('is stated on ready and on the wallet page address', () {
+      expect(fieldsPageVersion, 2);
+      expect(walletPageFragmentPrefix, 'paylink-page-');
+      expect(html, contains('var VERSION = 2;'));
+      expect(html, contains('var VERSION_MARK = "paylink-page-2";'));
+      expect(html, contains('pageVersion: VERSION,'));
+    });
+
+    test('is written once the wallet page has its token', () {
+      expect(html, contains('window.location.hash = VERSION_MARK;'));
+    });
+  });
+
   /*
    * The page is something the integrator hosts, so the repository carries a copy they can
    * take. Two copies of a payment page drift, so the copy is checked against the builder.
@@ -209,7 +255,7 @@ void main() {
       expect(
         committed,
         buildFieldsPageHtml(
-            sdkUrl: '<YOUR-PAYLINK-HOST>/sdk/paylink-fields-v1.js'),
+            sdkUrl: '<YOUR-GETPAYIN-HOST>/sdk/paylink-fields-v1.js'),
       );
     });
   });

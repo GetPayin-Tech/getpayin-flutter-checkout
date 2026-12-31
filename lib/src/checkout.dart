@@ -36,7 +36,8 @@ abstract final class GetPayInCheckout {
   /// `catch` covers them all:
   ///
   /// - [GetPayInConfigError] when [checkoutUrl] or `options.returnUrl` is unusable, or
-  ///   `options.expectedInvoiceId` is given but cannot be an invoice id.
+  ///   `options.expectedInvoiceId` is given but cannot be an invoice id, or
+  ///   `options.expectedReturnState` is given and is not what the server accepts.
   /// - [GetPayInProviderMissingError] when an in-app checkout has no provider mounted, or
   ///   the mounted one cannot reach a navigator.
   /// - [GetPayInSessionBusyError] when another checkout is still open.
@@ -45,6 +46,7 @@ abstract final class GetPayInCheckout {
     OpenCheckoutOptions options,
   ) async {
     assertExpectedInvoiceId(options.expectedInvoiceId);
+    assertExpectedReturnState(options.expectedReturnState);
     assertReturnUrl(options.returnUrl);
 
     final request = CheckoutRequest(
@@ -67,7 +69,7 @@ abstract final class GetPayInCheckout {
   ///
   /// Pass the `tokenization_url` your server received from
   /// `POST /v2/integration/tokens/init`. It is a hosted run like any other — the payer
-  /// enters the card on PayLink's own page, where one unit of currency is authorized to
+  /// enters the card on GetPayIn's own page, where one unit of currency is authorized to
   /// prove the card is live, the card is vaulted, and the authorization is released — so it
   /// is presented exactly as a checkout is, and everything `open` refuses, this refuses.
   ///
@@ -83,15 +85,27 @@ abstract final class GetPayInCheckout {
   /// reader, for a server that wants it before the run. Give the screen a title of its own:
   /// the payer is saving a card, not paying.
   ///
+  /// There is no `expectedReturnState` here. `tokens/init` takes no `return_state`, so the
+  /// return link of a card save never carries a `state`, and an app that expected one would
+  /// never see a save match. Giving it is refused with [GetPayInConfigError], as well as
+  /// everything [open] throws.
+  ///
   /// There is no payment-sheet equivalent, because `/tokens/init` hands back a hosted URL
   /// and no client token: a verification sells nothing, so the hold it places and the words
-  /// it places it against are PayLink's own screen to show. A **sale** that also keeps the
+  /// it places it against are GetPayIn's own screen to show. A **sale** that also keeps the
   /// card is a different thing and the sheet does take it — see
   /// [PaymentSheetConfiguration.keepTheCard] and `doc/payment-sheet.md`.
   static Future<CardSaveResult> saveCard(
     String tokenizationUrl,
     OpenCheckoutOptions options,
   ) async {
+    if (options.expectedReturnState != null) {
+      throw GetPayInConfigError(
+        'saveCard does not take expectedReturnState: tokens/init has no return_state, so the '
+        'return link of a card save carries no state to match. Leave it out.',
+      );
+    }
+
     final checkout = await open(tokenizationUrl, options);
 
     return cardSaveFromCheckout(

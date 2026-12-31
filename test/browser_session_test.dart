@@ -99,7 +99,7 @@ void main() {
         () async {
       final phone = FakePhone(
         onOpened: (phone) {
-          phone.deliver(returnLink('success=1&invoice_id=INV-ATTACKER'));
+          phone.deliver(returnLink('success=0&invoice_id=INV-OTHER'));
           phone.deliver(
             returnLink('success=1&invoice_id=INV-REAL&invoice_status=PAID'),
           );
@@ -120,7 +120,7 @@ void main() {
       final phone = FakePhone(
         onOpened: (phone) {
           phone.deliver(
-            returnLink('success=1&invoice_id=INV-OTHER&invoice_status=PAID'),
+            returnLink('success=0&invoice_id=INV-OTHER&invoice_status=UNPAID'),
           );
           phone.deliver(
             returnLink('success=1&invoice_id=4512&invoice_status=PAID'),
@@ -170,6 +170,41 @@ void main() {
       expect(result.invoiceId, isNull);
     });
 
+    test('reports a paid result as outcomeUnknown after a success=1 link',
+        () async {
+      final phone = FakePhone(
+        onOpened: (phone) {
+          phone.deliver(returnLink('success=1&invoice_id=INV-LATE'));
+          phone.deliver(returnLink('success=1&invoice_id=INV-REAL'));
+        },
+      );
+
+      final result = await runBrowserCheckout(
+        testRequest(expectedInvoiceId: 'INV-REAL'),
+        ports: phone.ports,
+      );
+
+      expect(result.status, CheckoutStatus.notPaid);
+      expect(result.code, CheckoutResultCode.outcomeUnknown);
+      expect(result.invoiceId, 'INV-REAL');
+    });
+
+    test('reports a paid result after a success=0 link as paid', () async {
+      final phone = FakePhone(
+        onOpened: (phone) {
+          phone.deliver(returnLink('success=0&invoice_id=INV-LATE'));
+          phone.deliver(returnLink('success=1&invoice_id=INV-REAL'));
+        },
+      );
+
+      final result = await runBrowserCheckout(
+        testRequest(expectedInvoiceId: 'INV-REAL'),
+        ports: phone.ports,
+      );
+
+      expect(result.status, CheckoutStatus.paid);
+    });
+
     test('is unconfirmed when it closes after a link for another invoice',
         () async {
       final phone = FakePhone(
@@ -189,6 +224,73 @@ void main() {
       expect(result.message, closedByPayerMessage);
     });
 
+    test(
+        'is unconfirmed when it closes after another link in the return scheme',
+        () async {
+      final phone = FakePhone(
+        onOpened: (phone) {
+          phone.deliver('myapp://orders/1');
+          phone.dismiss();
+        },
+      );
+
+      final result =
+          await runBrowserCheckout(testRequest(), ports: phone.ports);
+
+      expect(result.status, CheckoutStatus.notPaid);
+      expect(result.code, CheckoutResultCode.outcomeUnknown);
+    });
+
+    test(
+        "is unconfirmed when it closes after a link in one of the app's schemes",
+        () async {
+      final phone = FakePhone(
+        onOpened: (phone) {
+          phone.deliver('com.shop.app://orders/1');
+          phone.dismiss();
+        },
+      );
+
+      final result = await runBrowserCheckout(
+        testRequest(ownSchemes: <String>['com.shop.app']),
+        ports: phone.ports,
+      );
+
+      expect(result.code, CheckoutResultCode.outcomeUnknown);
+    });
+
+    test('is cancelled when it closes after a link in no scheme of the app',
+        () async {
+      final phone = FakePhone(
+        onOpened: (phone) {
+          phone.deliver('com.shop.app://orders/1');
+          phone.dismiss();
+        },
+      );
+
+      final result =
+          await runBrowserCheckout(testRequest(), ports: phone.ports);
+
+      expect(result.status, CheckoutStatus.cancelled);
+    });
+
+    test(
+        'reports a paid result as outcomeUnknown after another app link that '
+        'says success=1', () async {
+      final phone = FakePhone(
+        onOpened: (phone) {
+          phone.deliver('myapp://orders/1?success=1');
+          phone.deliver(returnLink('success=1&invoice_id=B-9'));
+        },
+      );
+
+      final result =
+          await runBrowserCheckout(testRequest(), ports: phone.ports);
+
+      expect(result.status, CheckoutStatus.notPaid);
+      expect(result.code, CheckoutResultCode.outcomeUnknown);
+    });
+
     /*
      * A server that cannot say how a charge ended answers with a link that names the
      * invoice and carries no `success`. That is this checkout answering, with a result
@@ -198,7 +300,7 @@ void main() {
       final phone = FakePhone(
         onOpened: (phone) {
           phone.deliver(
-            returnLink('message=PayLink+did+not+answer&invoice_id=INV-REAL'),
+            returnLink('message=GetPayIn+did+not+answer&invoice_id=INV-REAL'),
           );
           phone.dismiss();
         },

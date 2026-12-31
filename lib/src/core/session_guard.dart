@@ -23,16 +23,24 @@ class SessionGuard {
   /// run it was made from.
   Object? _run;
 
-  /// True while a checkout is running.
-  bool get busy => _run != null;
+  /// The loan whose checkout is running now, or null. It can outlive the run that lent.
+  _Loan? _lentRun;
+
+  /// True while a checkout is running, the one a holder lent its place to included.
+  bool get busy => _run != null || _lentRun != null;
 
   /// Runs [work], refusing to start while another run is in flight.
   ///
   /// Throws [GetPayInSessionBusyError] when a checkout is already running, unless this one
-  /// was started inside [lend] by the holder of the guard.
+  /// was started inside [lend] by the holder of the guard. A checkout that was lent a
+  /// place counts as running until it ends, even after its holder has.
   Future<T> run<T>(Future<T> Function() work) async {
     if (_run != null) {
       return _runLent(work);
+    }
+
+    if (_lentRun != null) {
+      throw const GetPayInSessionBusyError();
     }
 
     final run = Object();
@@ -59,7 +67,8 @@ class SessionGuard {
   ///
   /// It also ends with the holder. A saved card's charge can outlast the sheet that started
   /// it, and by the time its challenge comes back another checkout may hold the place: the
-  /// loan belongs to the run it was made from, and lends nothing once that run is over.
+  /// loan belongs to the run it was made from, and lends nothing once that run is over. A
+  /// checkout that began on the loan keeps the guard busy until it ends, though.
   Future<T> lend<T>(Future<T> Function() work) async {
     final loan = _Loan(this, _run);
 
@@ -71,6 +80,10 @@ class SessionGuard {
   }
 
   /// Runs a checkout started while this guard is held, if the holder lent it the place.
+  ///
+  /// Refused while another loan's checkout is still open: a checkout can outlive the work it
+  /// was lent to, and a second loan taking the place over it would free the guard when it
+  /// ended, with the first still on screen. Only the loan that set [_lentRun] clears it.
   Future<T> _runLent<T>(Future<T> Function() work) async {
     final loan = Zone.current[_loanKey];
 
@@ -79,16 +92,22 @@ class SessionGuard {
         loan.run == null ||
         !identical(loan.run, _run) ||
         loan.taken ||
-        loan.ended) {
+        loan.ended ||
+        _lentRun != null) {
       throw const GetPayInSessionBusyError();
     }
 
     loan.taken = true;
+    _lentRun = loan;
 
     try {
       return await work();
     } finally {
       loan.taken = false;
+
+      if (identical(_lentRun, loan)) {
+        _lentRun = null;
+      }
     }
   }
 }

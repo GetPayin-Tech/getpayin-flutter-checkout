@@ -4,10 +4,10 @@ import 'package:getpayin_checkout/getpayin_checkout.dart';
 import 'support/fixtures.dart';
 
 /*
- * Any app or web page on the phone can invoke the return scheme with whatever query it
- * likes, and a compromised checkout page can drive the web view at any URL it likes. These
- * are the shapes that would be worth trying: a near-miss host that the matcher might
- * accept, and a status the reader might upgrade to paid.
+ * Any app or web page on the phone can open the return scheme with any query, and a
+ * checkout page can send the web view to any URL. These cases pin what is refused: a
+ * near-miss host the matcher must not accept, and a status the reader must not read as
+ * paid.
  */
 
 /// The page itself navigating, in an app with no extra schemes.
@@ -16,8 +16,8 @@ NavigationContext fromPage({bool isTopFrame = true}) {
 }
 
 void main() {
-  group('a forged link must not pass as the return link', () {
-    const forged = <(String, String)>[
+  group('a link that only looks like the return link is refused', () {
+    const lookalikes = <(String, String)>[
       (
         'userinfo before the real host',
         'myapp://payment-return@evil.example.com'
@@ -47,7 +47,7 @@ void main() {
       ),
     ];
 
-    for (final (label, url) in forged) {
+    for (final (label, url) in lookalikes) {
       test('rejects $label', () {
         expect(matchesReturnUrl(url, testReturnUrl), isFalse);
       });
@@ -60,8 +60,8 @@ void main() {
     });
   });
 
-  group('a forged link must not read as paid', () {
-    const forged = <(String, String)>[
+  group('a link that only looks like a paid one is refused', () {
+    const lookalikes = <(String, String)>[
       ('an empty success flag', 'myapp://payment-return?success='),
       (
         'a success flag of its own invention',
@@ -86,7 +86,7 @@ void main() {
       ),
     ];
 
-    for (final (label, url) in forged) {
+    for (final (label, url) in lookalikes) {
       test('does not report $label as paid', () {
         expect(readCheckoutResult(url).status, isNot(CheckoutStatus.paid));
       });
@@ -108,7 +108,7 @@ void main() {
     });
   });
 
-  group('a hostile navigation must not reach the phone as an app link', () {
+  group('a navigation that should stay in the web view or be refused', () {
     const scripts = <String>[
       'javascript:alert(document.cookie)',
       'JaVaScRiPt:alert(1)',

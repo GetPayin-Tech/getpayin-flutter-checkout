@@ -1,16 +1,35 @@
 import 'package:getpayin_checkout/getpayin_checkout.dart';
 
+/// What the app asks the harness's server to charge, for the card the payer picked.
+///
+/// The card is named by its id, which is all the app holds of it. The server keeps which
+/// card that is.
+Map<String, Object?> savedCardChargeRequest({
+  required SavedCard card,
+  required String amount,
+  required String currency,
+  required String title,
+  required String publicBase,
+}) {
+  return <String, Object?>{
+    'card_id': card.id,
+    'amount': amount,
+    'currency': currency,
+    'title': title,
+    'public_base': publicBase,
+  };
+}
+
 /// What the harness's server answered to a saved-card charge that is not asking for the
 /// issuer.
 ///
-/// Only PayLink's own `success` says how it went. The HTTP status cannot: PayLink answers a
+/// Only GetPayIn's own `success` says how it went. The HTTP status cannot: GetPayIn answers a
 /// charge that needs the issuer with a 202 that is not a payment, and this harness's server
 /// answers anything that is not a charge or a challenge with a 422, an answer with no
 /// `success` in it included. `success: true` is a charge and
-/// `success: false` is a decline, with the reason PayLink gave, so the sheet offers another
-/// try. Anything else may have come after the card was charged — PayLink records the payment
-/// after the gateway answers, and a failure there is a server error with no `success` in
-/// it — so it is reported as a payment nobody can confirm, never as a decline.
+/// `success: false` is a decline, with the reason GetPayIn gave, so the sheet offers another
+/// try. Anything else may have come after the card was charged, so it is reported as a
+/// payment nobody can confirm, never as a decline.
 ///
 /// A charge that went through names the invoice it made and that invoice's paid status.
 /// Both go on the result, so the sheet holds it to the same rule as any other claim of
@@ -46,7 +65,7 @@ CheckoutResult readSavedCardCharge(Map<String, Object?> body) {
 
 /// What the bank check on a saved-card charge settled with.
 ///
-/// The harness's server answers a bank check it cannot vouch for — PayLink failed, or did
+/// The harness's server answers a bank check it cannot vouch for — GetPayIn failed, or did
 /// not answer, after the payer passed it — with a return link that carries no result, so
 /// the sheet closes rather than offering another try. The package reads that as
 /// unreadable, its code for a link it cannot parse. From this server it means nobody knows

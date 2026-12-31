@@ -386,6 +386,7 @@ class _CheckoutScreenState extends State<_CheckoutScreen> {
       checkoutUrl: widget.request.checkoutUrl,
       returnUrl: options.returnUrl,
       expectedInvoiceId: options.expectedInvoiceId,
+      expectedReturnState: options.expectedReturnState,
       ownSchemes: options.ownSchemes,
       loadErrorMessage: options.loadErrorMessage,
       linkErrorMessage: options.linkErrorMessage,

@@ -21,7 +21,7 @@ bool _hasNode() {
 /// message the page posted to the host, in order.
 ///
 /// A string check on the page proves the page says something, not that it does it. This
-/// runs it, against a stand-in for PayLink's SDK and as much of a browser as the page uses.
+/// runs it, against a stand-in for GetPayIn's SDK and as much of a browser as the page uses.
 /// [scenario] is the body of an async function with these in scope:
 ///
 /// - `host`: the page's `window.__paylinkHost`.
@@ -29,6 +29,8 @@ bool _hasNode() {
 ///   `sdk.pays` holds every `pay()` call as `{parts, resolve, reject}`.
 /// - `tick()`: waits for what the page queued to run.
 /// - `location`: the page's address, whose `hash` the page reads and writes.
+/// - `reportRun()`: posts every fragment the page wrote on its address and every address it
+///   navigated to, in order, as one message of type `run` with `marks` and `navigations`.
 Future<List<Map<String, Object?>>> runFieldsPage(
   String scenario, {
   String hash = '',
@@ -75,10 +77,20 @@ function element(id) {
 }
 
 globalThis.window = globalThis;
+var marks = [];
+var navigations = [];
+var currentHash = ${jsonEncode(hash)};
+
 globalThis.location = {
-  hash: ${jsonEncode(hash)},
-  href: 'https://shop.example.com/paylink-fields.html' + ${jsonEncode(hash)}
+  get hash() { return currentHash; },
+  set hash(value) { currentHash = value; marks.push(value); },
+  get href() { return 'https://shop.example.com/paylink-fields.html' + ${jsonEncode(hash)}; },
+  set href(value) { navigations.push(value); }
 };
+
+function reportRun() {
+  process.stdout.write(JSON.stringify({ type: 'run', marks: marks, navigations: navigations }) + '\\n');
+}
 globalThis.document = {
   documentElement: { style: { setProperty: function () {} } },
   head: { appendChild: function (tag) { setTimeout(function () { tag.onload(); }, 0); } },

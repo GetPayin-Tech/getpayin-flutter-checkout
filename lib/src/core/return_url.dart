@@ -3,34 +3,45 @@ import 'invoice_id.dart';
 import 'url.dart';
 
 /*
- * The fields of GetPayIn's return link, as the backend's app-return bridge builds it:
+ * The fields of GetPayIn's return link, as GetPayIn sends it:
  *
  *   myapp://payment-return?success=1&invoice_id=4512&invoice_status=PAID&message=…&signature=…
  *
- * `success` is `1` or `0`. Only `success`, `invoice_id`, `invoice_status` and `message` are
- * read. A reader that also accepted other names (`status`, `state`, `result`, …) would let
- * a field the backend adds later decide the outcome without anyone noticing.
+ * `success` is `1` or `0`. Only `success`, `invoice_id`, `invoice_status`, `message` and
+ * `external_reference` are read into a result, and `state` is read to check a link against
+ * the `return_state` the app expected. A reader that also accepted other names (`status`,
+ * `result`, …) would let a field GetPayIn adds later decide the outcome without anyone
+ * noticing.
  *
  * The names must match exactly and the values are taken as sent. A link that repeats any
- * field, or that carries a name only a looser reader would take for one of these four —
- * `Success`, `invoiceId`, `%73uccess` — is unreadable. That keeps this reader and a server
+ * field, or that carries a name only a looser reader would take for one of these, such as
+ * `Success`, `invoiceId` or `%73uccess`, is unreadable. That keeps this reader and a server
  * that checks the link's `signature` from ever reading different values out of the same
- * link: a looser reader (any case, first copy wins) could report invoice B as paid from a
- * link whose signature is genuine for invoice A. None of this stops a forged link from
- * saying `success=1`; that is what the `invoice.paid` webhook on the server is for.
+ * link. A link only claims a result; the `invoice.paid` webhook on the server is what
+ * confirms it.
  */
 
 const String _successKey = 'success';
 const String _invoiceKey = 'invoice_id';
 const String _invoiceStatusKey = 'invoice_status';
 const String _messageKey = 'message';
+const String _externalReferenceKey = 'external_reference';
+const String _stateKey = 'state';
 
-/// The only four field names this reader takes any notice of.
+/// What a `return_state` can be: 1 to 128 letters, digits, `-` and `_`.
+///
+/// The server refuses anything else on `/init`, and none of those characters is ever
+/// percent-encoded, so the value a link carries is byte for byte the value that was sent.
+final RegExp returnStatePattern = RegExp(r'^[A-Za-z0-9_-]{1,128}$');
+
+/// The only field names this reader takes any notice of.
 const Set<String> _readKeys = <String>{
   _successKey,
   _invoiceKey,
   _invoiceStatusKey,
   _messageKey,
+  _externalReferenceKey,
+  _stateKey,
 };
 
 /// The read keys with case and separators collapsed, for spotting a name that is not one
@@ -50,6 +61,10 @@ const String _unreadableMessage =
 const String _wrongInvoiceMessage =
     'The return link named a different invoice from the one this checkout was opened for, '
     "so it is not this checkout's result.";
+
+const String _wrongReturnStateMessage =
+    'The return link did not carry the return state this checkout was opened with, so it '
+    "is not this checkout's result.";
 
 const String _unexpectedStatusMessage =
     'The checkout reported the invoice as something other than paid in full. Confirm it on '
@@ -76,21 +91,21 @@ String? _readMessage(Map<String, List<String>> params) {
 
 /// True when the link repeats any field.
 ///
-/// Every field, not only the four that are read: a repeated `signature` is how a server
+/// Every field, not only the ones that are read: a repeated `signature` is how a server
 /// that checks it and this reader could be made to disagree about which copy of the link
 /// they are looking at.
 bool _repeatsAField(Map<String, List<String>> params) {
   return params.values.any((values) => values.length > 1);
 }
 
-/// True when a field name is not one of the four read, yet collapses onto one of them.
+/// True when a field name is not one of those read, yet collapses onto one of them.
 ///
 /// `Success`, `INVOICE_ID`, `invoiceId` and `%73uccess` all reach a reader that folds case,
 /// ignores separators or decodes names before matching. A server verifying the signature
 /// over the raw query string would not see them as those fields, so the link is refused
 /// rather than read one way here and another way there. A name with a bracket or a control
 /// character in it, written or encoded, is refused too, because a server may read it as one
-/// of the four.
+/// of them.
 bool _hasAmbiguousName(List<String> names) {
   return names.any(
     (name) =>
@@ -125,7 +140,7 @@ CheckoutStatus? _readStatus(String? success) {
 
 /// The result for a link whose own fields could not be read.
 ///
-/// The link's own `message` is dropped rather than shown. GetPayIn's bridge always sends
+/// The link's own `message` is dropped rather than shown. GetPayIn always sends
 /// one, so keeping it would make this indistinguishable from a genuine decline — and a link
 /// reading `success=true&message=Payment+completed` would tell the payer the payment
 /// succeeded while the app was told it had not. [CheckoutResult.code] is what an app
@@ -142,7 +157,7 @@ CheckoutResult _unreadableResult(String url) {
 /// Refuses a paid result whose `invoice_status` is not `PAID`.
 ///
 /// Only a downgrade, never an upgrade: a `success=0` carrying `invoice_status=PAID` stays
-/// not paid. A link with no `invoice_status` at all is left as it was, so a backend that
+/// not paid. A link with no `invoice_status` at all is left as it was, so a server that
 /// stops sending the field does not turn every payment into a failure.
 CheckoutResult _bindToInvoiceStatus(CheckoutResult result) {
   final invoiceStatus = result.invoiceStatus;
@@ -221,6 +236,7 @@ CheckoutResult readReturnClaim(String url) {
     invoiceId: _readField(params, _invoiceKey),
     invoiceStatus: _readField(params, _invoiceStatusKey),
     message: _readMessage(params),
+    externalReference: _readField(params, _externalReferenceKey),
     returnUrl: url,
   );
 }
@@ -237,6 +253,46 @@ String? readReturnInvoiceId(String url) {
       : values.first;
 }
 
+/// The `state` a return link carries, or null when it carries none the server could have
+/// sent.
+///
+/// That is null for a state given twice, for a name only a looser reader would take for
+/// `state` (`State`, `%73tate`), and for a value that is not 1 to 128 letters, digits, `-`
+/// and `_`. The link is read the way a server checking it reads it, so a link cannot show
+/// this reader one value and another reader a different one.
+String? readReturnState(String url) {
+  final query = parseUrl(url)?.query ?? '';
+  final values = readQuery(query)[_stateKey];
+  final otherNames = rawQueryNames(query).any(
+    (name) =>
+        name != _stateKey &&
+        (normalizeToken(name) == _stateKey ||
+            normalizeToken(decodeQueryComponent(name)) == _stateKey),
+  );
+
+  if (otherNames || values == null || values.length != 1) {
+    return null;
+  }
+
+  return returnStatePattern.hasMatch(values.first) ? values.first : null;
+}
+
+/// Whether a return link carries the `return_state` the app expected.
+///
+/// Any link passes when none was expected. With one expected, a link carrying another state,
+/// or none, fails: it is not the answer to the payment this app started. The state is not a
+/// signature. It is a value only the merchant's server and this app know, so a link made up
+/// by another app or a web page cannot carry it.
+bool returnStateMatches(String url, String? expectedReturnState) {
+  if (expectedReturnState == null) {
+    return true;
+  }
+
+  final carried = readReturnState(url);
+
+  return carried != null && carried == expectedReturnState;
+}
+
 /// Whether a return link can be the answer of a checkout bound to [expectedInvoiceId].
 ///
 /// A link reaches a checkout whether it is that checkout's or not: a late one from an earlier
@@ -247,12 +303,25 @@ String? readReturnInvoiceId(String url) {
 ///
 /// The invoice is read even from a link whose result cannot be: a server that cannot say how
 /// the charge ended still names the invoice, and that link is this checkout's answer.
-bool returnLinkAnswers(String url, {Object? expectedInvoiceId}) =>
-    expectedInvoiceId == null ||
-    invoiceIdMatches(
-      expected: expectedInvoiceId,
-      reported: readReturnInvoiceId(url),
-    );
+///
+/// A checkout that expects a `return_state` passes over a link that does not carry it, in the
+/// same way: a link some other app made up is not the answer, however well it names the
+/// invoice.
+bool returnLinkAnswers(
+  String url, {
+  Object? expectedInvoiceId,
+  String? expectedReturnState,
+}) {
+  if (!returnStateMatches(url, expectedReturnState)) {
+    return false;
+  }
+
+  return expectedInvoiceId == null ||
+      invoiceIdMatches(
+        expected: expectedInvoiceId,
+        reported: readReturnInvoiceId(url),
+      );
+}
 
 /// Turns a return link into a payment result.
 ///
@@ -293,24 +362,90 @@ CheckoutResult _bindToInvoice(
   );
 }
 
-/// Applies the two refusals every claim of payment goes through, whatever it was read from.
+/// Refuses a claim of payment whose link does not carry the `return_state` that was expected.
+///
+/// Only a claim of payment that came with a link, and for the reason a decline is left alone
+/// in [_bindToInvoice]. A claim with no link, which is what a charge's answer over the card
+/// page's own channel can be, has nothing to check a state against.
+CheckoutResult _bindToReturnState(
+    CheckoutResult result, String? expectedReturnState) {
+  final url = result.returnUrl;
+
+  if (expectedReturnState == null ||
+      result.status != CheckoutStatus.paid ||
+      url == null ||
+      returnStateMatches(url, expectedReturnState)) {
+    return result;
+  }
+
+  return result.downgradedTo(
+    CheckoutStatus.notPaid,
+    code: CheckoutResultCode.wrongReturnState,
+    message: _wrongReturnStateMessage,
+  );
+}
+
+/// Applies the refusals every claim of payment goes through, whatever it was read from.
 ///
 /// A return link is one source; the payment message a hosted-fields charge answers with is
-/// another. Both are a claim that an invoice was paid, both are refused on the same two
-/// grounds, and this is the one place that decides it — so the hosted checkout and the
-/// payment sheet cannot drift apart on what counts as paid.
-CheckoutResult settlePaidClaim(CheckoutResult claim,
-    {Object? expectedInvoiceId}) {
-  return _bindToInvoice(_bindToInvoiceStatus(claim), expectedInvoiceId);
+/// another. Both are a claim that an invoice was paid, both are refused on the same
+/// grounds (only `PAID` is paid, a payment claimed for another invoice is refused, and so is
+/// one whose link does not carry the `return_state` that was expected), and this is the one
+/// place that decides it, so the hosted checkout and the payment sheet cannot drift apart
+/// on what counts as paid.
+CheckoutResult settlePaidClaim(
+  CheckoutResult claim, {
+  Object? expectedInvoiceId,
+  String? expectedReturnState,
+}) {
+  return _bindToReturnState(
+    _bindToInvoice(_bindToInvoiceStatus(claim), expectedInvoiceId),
+    expectedReturnState,
+  );
 }
 
 /// Turns a return link into a result, bound to the checkout it was opened for.
 ///
 /// Both presentations go through this, so the in-app screen and the browser sheet cannot
 /// drift apart on what a given link means.
-CheckoutResult resolveReturn(String url, {Object? expectedInvoiceId}) {
-  return settlePaidClaim(readCheckoutResult(url),
-      expectedInvoiceId: expectedInvoiceId);
+CheckoutResult resolveReturn(
+  String url, {
+  Object? expectedInvoiceId,
+  String? expectedReturnState,
+}) {
+  return settlePaidClaim(
+    readCheckoutResult(url),
+    expectedInvoiceId: expectedInvoiceId,
+    expectedReturnState: expectedReturnState,
+  );
+}
+
+const String _outcomeUnknownMessage =
+    'The checkout could not confirm the result. Confirm the invoice on your server before you '
+    'treat it as paid.';
+
+/// True when [url] reports a payment with `success=1`.
+///
+/// A link that cannot be read does not.
+bool returnLinkReportsPayment(String url) {
+  return readReturnClaim(url).status == CheckoutStatus.paid;
+}
+
+/// Reports a paid [result] as not paid, with [CheckoutResultCode.outcomeUnknown].
+///
+/// Used by a checkout that has passed over a return link reporting a payment: any paid
+/// result after that is left for your server to confirm. Any other result is returned as it
+/// is.
+CheckoutResult unconfirmedIfPaid(CheckoutResult result) {
+  if (result.status != CheckoutStatus.paid) {
+    return result;
+  }
+
+  return result.downgradedTo(
+    CheckoutStatus.notPaid,
+    code: CheckoutResultCode.outcomeUnknown,
+    message: _outcomeUnknownMessage,
+  );
 }
 
 /// The result for a payer who closed the checkout without finishing.

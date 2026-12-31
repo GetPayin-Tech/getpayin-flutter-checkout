@@ -68,7 +68,7 @@ void main() {
     await pumpFrames(tester);
 
     final passedOver = await webView.navigate(
-      returnLink('success=1&invoice_id=9999&invoice_status=PAID'),
+      returnLink('success=0&invoice_id=9999'),
     );
 
     await pumpFrames(tester);
@@ -978,6 +978,137 @@ void main() {
       <String>['FIRST', 'SECOND'],
     );
     expect(webView.loadedUri, Uri.parse('$testCheckoutUrl?attempt=2'));
+  });
+
+  group('an expected return state on the in-app screen', () {
+    const state = 'k3-9_Zq';
+    final paid = returnLink('success=1&invoice_id=4512&invoice_status=PAID');
+    final declined = returnLink('success=0&invoice_id=4512');
+
+    testWidgets(
+        'is passed over by the provider for a link with another state '
+        'or none, and accepted with the right one', (tester) async {
+      await mountApp(tester);
+
+      var settled = false;
+      final pending = GetPayInCheckout.open(
+        testCheckoutUrl,
+        const OpenCheckoutOptions(
+          returnUrl: testReturnUrl,
+          presentation: CheckoutPresentation.inApp,
+          expectedReturnState: state,
+        ),
+      );
+
+      unawaited(pending.then((_) => settled = true));
+      await pumpFrames(tester);
+
+      await webView.navigate(declined);
+      await webView.navigate('$declined&state=other');
+      await pumpFrames(tester);
+
+      expect(settled, isFalse);
+
+      await webView.navigate('$paid&state=$state');
+      await pumpFrames(tester);
+
+      final result = await pending;
+
+      expect(result.status, CheckoutStatus.paid);
+      expect(result.invoiceId, '4512');
+    });
+
+    testWidgets('reports a paid result as unconfirmed after a success=1 link',
+        (tester) async {
+      await mountApp(tester);
+
+      final pending = GetPayInCheckout.open(
+        testCheckoutUrl,
+        const OpenCheckoutOptions(
+          returnUrl: testReturnUrl,
+          presentation: CheckoutPresentation.inApp,
+          expectedReturnState: state,
+        ),
+      );
+
+      await pumpFrames(tester);
+      await webView.navigate(paid);
+      await webView.navigate('$paid&state=$state');
+      await pumpFrames(tester);
+
+      final result = await pending;
+
+      expect(result.status, CheckoutStatus.notPaid);
+      expect(result.code, CheckoutResultCode.outcomeUnknown);
+    });
+
+    testWidgets('tells the view when it passed a link over', (tester) async {
+      final results = <CheckoutResult>[];
+      var passedOver = 0;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: GetPayInCheckoutView(
+            checkoutUrl: testCheckoutUrl,
+            returnUrl: testReturnUrl,
+            expectedReturnState: state,
+            onComplete: results.add,
+            onPassedOver: () => passedOver += 1,
+          ),
+        ),
+      );
+      await pumpFrames(tester);
+
+      await webView.navigate(declined);
+      await webView.navigate('$declined&state=other');
+
+      expect(passedOver, 2);
+      expect(results, isEmpty);
+
+      await webView.navigate('$paid&state=$state');
+
+      expect(passedOver, 2);
+      expect(results.single.status, CheckoutStatus.paid);
+    });
+
+    testWidgets(
+        'restarts the view when it changes, and holds the new one to it',
+        (tester) async {
+      final results = <CheckoutResult>[];
+      var passedOver = 0;
+
+      Widget view(String expected) {
+        return MaterialApp(
+          home: GetPayInCheckoutView(
+            checkoutUrl: testCheckoutUrl,
+            returnUrl: testReturnUrl,
+            expectedReturnState: expected,
+            onComplete: results.add,
+            onPassedOver: () => passedOver += 1,
+          ),
+        );
+      }
+
+      await tester.pumpWidget(view(state));
+      await pumpFrames(tester);
+
+      final first = webView.controllers.length;
+
+      await webView.navigate('$paid&state=$state');
+      await tester.pumpWidget(view('second-state'));
+      await pumpFrames(tester);
+
+      expect(webView.controllers.length, first + 1);
+
+      await webView.navigate('$paid&state=$state');
+
+      expect(passedOver, 1);
+      expect(results, hasLength(1));
+
+      await webView.navigate('$paid&state=second-state');
+
+      expect(results, hasLength(2));
+    });
   });
 
   /*

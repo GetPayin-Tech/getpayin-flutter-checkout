@@ -4,10 +4,11 @@ import '../core/return_url.dart';
 import '../types.dart';
 import 'billing_details.dart';
 import 'fields_session.dart';
+import 'sheet_strings.dart';
 
 /// What the fields page reports while the payer is on it.
 ///
-/// The page runs PayLink's own SDK and forwards its events; this is the Dart side of that
+/// The page runs GetPayIn's own SDK and forwards its events; this is the Dart side of that
 /// one channel. Parsing lives here, with no widget behind it, because what the sheet shows
 /// and what it finally reports are decided by these messages.
 sealed class FieldsEvent {
@@ -17,7 +18,17 @@ sealed class FieldsEvent {
 /// The fields are live, and the gateway has said what will actually be charged.
 class FieldsReady extends FieldsEvent {
   /// Creates the ready event.
-  const FieldsReady({required this.amountMinor, required this.currency});
+  const FieldsReady({
+    required this.amountMinor,
+    required this.currency,
+    this.pageVersion,
+  });
+
+  /// The protocol version the page states, or null when it states none.
+  ///
+  /// Null is not a version: a page that says nothing predates the field, and the box
+  /// refuses it before any charge.
+  final int? pageVersion;
 
   /// What will be charged, after any conversion, in hundredths whatever the currency (see
   /// `formatAmount`).
@@ -88,6 +99,7 @@ class FieldsPayment extends FieldsEvent {
   /// Creates the payment event.
   const FieldsPayment({
     required this.success,
+    this.pending,
     this.message,
     this.reasonCode,
     this.invoiceId,
@@ -107,7 +119,15 @@ class FieldsPayment extends FieldsEvent {
   /// Whether the charge was approved.
   final bool success;
 
-  /// Text for the payer, as PayLink worded it.
+  /// True when the bank did not answer in time, so the payment may still go through.
+  ///
+  /// Always with `success: false`, and not a decline: the page's own message and return link
+  /// read as one, so a host that looked only at those would offer the payer another try.
+  /// The page states it on every answer, false included, so null means a page that predates
+  /// the field and cannot say whether the bank answered.
+  final bool? pending;
+
+  /// Text for the payer, as GetPayIn worded it.
   final String? message;
 
   /// The gateway's reason code, for a log.
@@ -143,7 +163,7 @@ class FieldsError extends FieldsEvent {
 
 /// How tall the consent row has become on the page.
 ///
-/// The only row of the box whose height the host cannot work out for itself: PayLink frames
+/// The only row of the box whose height the host cannot work out for itself: GetPayIn frames
 /// the row, and its wording wraps to a second line in some languages. Everything else in
 /// the box is a row of the height the sheet asked for.
 class FieldsConsentHeight extends FieldsEvent {
@@ -159,7 +179,7 @@ class FieldsWalletReady extends FieldsEvent {
   /// Creates the wallet-ready event.
   const FieldsWalletReady(this.paymentTypes);
 
-  /// Which wallets the context offered, as PayLink named them.
+  /// Which wallets the context offered, as GetPayIn named them.
   final List<String> paymentTypes;
 }
 
@@ -194,6 +214,7 @@ FieldsEvent? parseFieldsEvent(String raw) {
     'ready' => FieldsReady(
         amountMinor: _intAt(decoded, 'amountMinor') ?? 0,
         currency: _stringAt(decoded, 'currency') ?? '',
+        pageVersion: _intAt(decoded, 'pageVersion'),
       ),
     'change' => FieldsChanged(
         field: _stringAt(decoded, 'field') ?? '',
@@ -208,6 +229,7 @@ FieldsEvent? parseFieldsEvent(String raw) {
     'charging' => const FieldsCharging(),
     'payment' => FieldsPayment(
         success: decoded['success'] == true,
+        pending: decoded['pending'] is bool ? decoded['pending'] as bool : null,
         message: _stringAt(decoded, 'message'),
         reasonCode: _stringAt(decoded, 'reasonCode'),
         invoiceId: _scalarAt(decoded, 'invoiceId'),
@@ -246,7 +268,7 @@ String? fieldsPageKeyOf(String raw) {
   }
 }
 
-/// Turns the charge PayLink reported into a result, by the rules every claim goes through.
+/// Turns the charge GetPayIn reported into a result, by the rules every claim goes through.
 ///
 /// Two sources can say an invoice was paid: the return link the hosted checkout comes back
 /// with, and this message. They are read differently — one is a URL, the other is JSON — but
@@ -255,15 +277,39 @@ String? fieldsPageKeyOf(String raw) {
 ///
 /// A link is preferred when the page handed one back that reads as GetPayIn's own return
 /// link, because that is the same artefact a server checks the signature of.
-CheckoutResult resultFromPayment(FieldsPayment payment,
-    {Object? expectedInvoiceId}) {
+///
+/// A charge the bank has not answered is neither: it is
+/// [CheckoutResultCode.paymentPending], in the sheet's own words, whatever the link and the
+/// message say. They read as a decline, and a payer who is offered another try may pay a
+/// second time for a payment that goes through.
+CheckoutResult resultFromPayment(
+  FieldsPayment payment, {
+  Object? expectedInvoiceId,
+  String? expectedReturnState,
+  PaymentSheetStrings strings = const PaymentSheetStrings(),
+}) {
+  if (payment.pending == true && !payment.success) {
+    final held = payment.invoiceId;
+
+    return CheckoutResult(
+      status: CheckoutStatus.notPaid,
+      code: CheckoutResultCode.paymentPending,
+      message: strings.paymentPending,
+      invoiceId: held == null ? null : '$held',
+    );
+  }
+
   final link = payment.returnUrl;
 
   if (link != null) {
     final fromLink = readCheckoutResult(link);
 
     if (fromLink.code != CheckoutResultCode.unreadableReturnLink) {
-      return settlePaidClaim(fromLink, expectedInvoiceId: expectedInvoiceId);
+      return settlePaidClaim(
+        fromLink,
+        expectedInvoiceId: expectedInvoiceId,
+        expectedReturnState: expectedReturnState,
+      );
     }
   }
 
@@ -278,6 +324,7 @@ CheckoutResult resultFromPayment(FieldsPayment payment,
       returnUrl: link,
     ),
     expectedInvoiceId: expectedInvoiceId,
+    expectedReturnState: expectedReturnState,
   );
 }
 
@@ -298,12 +345,13 @@ String describeFieldsEvent(FieldsEvent event) {
     FieldsCharging() => 'charging',
     FieldsPayment(
       :final success,
+      :final pending,
       :final message,
       :final reasonCode,
       :final invoiceId,
       :final paidStatus,
     ) =>
-      'payment ${success ? 'approved' : 'declined'}'
+      'payment ${success ? 'approved' : (pending == true ? 'held' : 'declined')}'
           '${reasonCode == null ? '' : ' $reasonCode'}'
           '${invoiceId == null ? '' : ' invoice $invoiceId'}'
           '${paidStatus == null ? '' : ' $paidStatus'}'
@@ -324,8 +372,8 @@ String describeFieldsEvent(FieldsEvent event) {
 /// the host's access log, the browser's history and any `Referer` the page sends, and a
 /// token that names a payment has no business in any of them.
 ///
-/// [sdkUrl] is where that payment's PayLink serves the SDK, as `/init` reported it. The
-/// page is hosted once and a payment knows which PayLink it belongs to, so the host says
+/// [sdkUrl] is where that payment's GetPayIn host serves the SDK, as `/init` reported it. The
+/// page is hosted once and a payment knows which GetPayIn host it belongs to, so the host says
 /// which one rather than the page deciding when it was generated — a page pinned to one
 /// environment and a token minted on another fails with an error naming the wrong system.
 ///

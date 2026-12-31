@@ -20,6 +20,7 @@ Future<void> pay(Payment payment) async {
     OpenCheckoutOptions(
       returnUrl: 'myapp://payment-return',
       expectedInvoiceId: payment.invoiceId,
+      expectedReturnState: payment.returnState,
     ),
   );
 
@@ -111,15 +112,19 @@ payment will work and the app will never hear about it.
 
 ## Charging a card it saved
 
-Tick **Save my card for future payments** and the card is vaulted off the same
-authorization. The token itself never reaches the app: PayLink sends it to the integration's
+Tick **Save my card for future payments** and the card is saved from the same
+authorization. The token itself never reaches the app: GetPayIn sends it to the integration's
 **Webhook URL** as `card_token.created`, so point that at this server — any path will do,
-it treats every POST that is not `/init`, `/charge` or `/revoke` as the webhook — and it keeps what
-arrives in `~/.config/getpayin/dev-cards.json`.
+it treats every POST that is not `/init`, `/charge` or `/revoke` as the webhook. It keeps a card
+only from a webhook whose `signature_v2` verifies under the `webhook` context and whose event is
+`card_token.created`, and it writes the card to `~/.config/getpayin/dev-cards.json`.
 
-The next payment then offers that card on the sheet. Picking it calls `/charge` here, which
-signs `tokens/charge` with the hash token and answers. The payer types nothing and the app
-never sees the token, which is the whole point of a vaulted card.
+The server gives each card a random id and keeps which token the id stands for. The app is
+sent only that id and the card's last four digits, never the token. The next payment then
+offers that card on the sheet. Picking it calls `/charge` here with the card's `card_id`, and
+the server looks up the token, signs `tokens/charge` with the hash token and answers. The payer
+types nothing and the app never sees the token, which is the whole point of a vaulted card. The
+server prints only the last four characters of a token.
 
 The charge asks the issuer to authenticate the payer, which takes four calls and three
 stops in the payer's browser. `tokens/authentication/setup` answers with a page to load and
@@ -149,14 +154,16 @@ applies its own default, and an issuer with a card it recognises almost always p
 payer through without asking anything -- so the step-up is never seen and never tested. The
 issuer may still decline to challenge: it is a request, not a switch.
 
-It is opt-in because the signature covers every field sent. A PayLink that does not know
-this field drops it before signing, the two strings disagree, and **every token charge comes
-back `422 Invalid signature`** -- so turn it on only once the backend that reads it is
-deployed.
+It is opt-in because the signature covers every field sent. If token charges come back
+`422 Invalid signature` with it on, turn it off.
 
 The challenge runs over the tunnel rather than this server's LAN address. A bank's page is
 HTTPS and posts its answer back to the return URL, and no browser will carry that answer
 down to plain HTTP.
+
+The server returns a `return_state` with the challenge URL, and the app passes it as
+`expectedReturnState`, so a return link that does not carry it is not accepted as this
+challenge's answer.
 
 The finished challenge is handed back as a return link, by default this app's own
 `myapp://payment-return`. An app of your own driving this server sends `return_url` on the
@@ -164,13 +171,13 @@ charge and is sent back to its own scheme instead, because a link to an app the 
 not have goes nowhere at all.
 
 A card the payer no longer wants is removed the same way it is charged: the screen lists
-every card this server is holding, **Remove** posts the token to `/revoke` here, and that
-signs `tokens/revoke` with the hash token and forgets the card once PayLink has taken it
-away. Asking twice is harmless -- a token PayLink no longer holds is answered like one it
+every card this server is holding, **Remove** posts the card's `card_id` to `/revoke` here, and
+the server looks up the token, signs `tokens/revoke` with the hash token and forgets the card
+once GetPayIn has taken it away. Asking twice is harmless -- a token GetPayIn no longer holds is answered like one it
 has just revoked -- so a list left out of step is cleared by asking again.
 
 This server also serves the fields page at `/paylink-fields.html`, pointed at whichever
-PayLink it is configured for, so one tunnel covers the page, the webhook and the charge:
+GetPayIn host it is configured for, so one tunnel covers the page, the webhook and the charge:
 
 ```bash
 ngrok http --url=https://your-reserved-domain 127.0.0.1:8788

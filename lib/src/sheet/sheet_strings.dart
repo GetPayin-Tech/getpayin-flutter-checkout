@@ -19,6 +19,10 @@ class PaymentSheetStrings {
     this.processing = 'Processing your payment',
     this.outcomeUnknown =
         'We could not confirm this payment. Check with your bank before paying again.',
+    this.paymentPending =
+        'Your payment is being confirmed with your bank. Do not pay again. You will be told once it is settled.',
+    this.cardPaymentsPaused =
+        'Card payments are paused for this merchant right now. Please try again later.',
     this.country = 'Country or region',
     this.addressLine = 'Address',
     this.city = 'City',
@@ -85,6 +89,13 @@ class PaymentSheetStrings {
   /// Never "try another card": the card may already have been charged, and asking again is
   /// how one payment becomes two.
   final String outcomeUnknown;
+
+  /// What the sheet says when the bank has not answered a charge, so it may still go
+  /// through. Never "try another card": that is how one payment becomes two.
+  final String paymentPending;
+
+  /// What the sheet says when card payments are paused for this merchant.
+  final String cardPaymentsPaused;
 
   /// The label on the country list.
   final String country;
